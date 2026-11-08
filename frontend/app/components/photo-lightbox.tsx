@@ -37,6 +37,7 @@ function toSlides(
     const src = largest
       ? derivativeUrl(imageBaseUrl, photo.sha256, largest, "jpg")
       : "";
+    const title = photo.title?.trim();
 
     return {
       src,
@@ -45,7 +46,7 @@ function toSlides(
       height: largest
         ? scaledHeight(photo.width, photo.height, largest)
         : Number(photo.height),
-      title: photo.title?.trim() || "Untitled photograph",
+      title,
       description: photo.altText?.trim() || collectionName,
       thumbnail: widths[0]
         ? derivativeUrl(imageBaseUrl, photo.sha256, widths[0], "jpg")

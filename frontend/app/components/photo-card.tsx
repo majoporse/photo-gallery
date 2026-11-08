@@ -23,7 +23,7 @@ export function PhotoCard({
   onOpen,
 }: PhotoCardProps) {
   const { imageBaseUrl } = useRootData();
-  const title = photo.title?.trim() || "Untitled photograph";
+  const title = photo.title?.trim();
   const aspectRatio = naturalAspect
     ? `${photo.width} / ${photo.height}`
     : undefined;
@@ -71,8 +71,10 @@ export function PhotoCard({
           />
         </div>
         <div className="border-t border-rule px-3 py-3">
-          <h2 className="font-heading text-lg leading-tight">{title}</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
+          {title ? (
+            <h2 className="font-heading text-lg leading-tight">{title}</h2>
+          ) : null}
+          <p className={cn("text-xs text-muted-foreground", title && "mt-1")}>
             {dimensionLabel(photo.width, photo.height)}
           </p>
         </div>

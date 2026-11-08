@@ -115,13 +115,11 @@ describe("scaledHeight", () => {
 });
 
 describe("photoAltText", () => {
-  it("prefers alt text, then title, then a description", () => {
+  it("prefers alt text, then title, then a neutral description", () => {
     expect(photoAltText({ altText: "A grey sea", title: "Tide" })).toBe(
       "A grey sea",
     );
     expect(photoAltText({ altText: null, title: "Tide" })).toBe("Tide");
-    expect(photoAltText({ altText: "  ", title: null })).toBe(
-      "Untitled photograph",
-    );
+    expect(photoAltText({ altText: "  ", title: null })).toBe("Photograph");
   });
 });

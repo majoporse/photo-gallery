@@ -13,7 +13,7 @@ export const FIXTURE_PHOTO_ID = "01JQZ5F8S4M2X9K7C3V1B6N0A1";
 interface PhotoSeed {
   id: string;
   collectionSlug: string;
-  title: string;
+  title: string | null;
   altText: string;
   caption: string | null;
   width: number;
@@ -73,7 +73,7 @@ const photoSeeds: PhotoSeed[] = [
   {
     id: "01JQZ5F8S4M2X9K7C3V1B6N0A3",
     collectionSlug: "quiet-coast",
-    title: "Low water",
+    title: null,
     altText: "Wet sand reflecting an empty sky",
     caption: null,
     width: 4000,
@@ -86,7 +86,7 @@ const photoSeeds: PhotoSeed[] = [
   {
     id: "01JQZ5F8S4M2X9K7C3V1B6N0A4",
     collectionSlug: "quiet-coast",
-    title: "Salt haze",
+    title: null,
     altText: "A blurred horizon with salt spray on the lens",
     caption: "Shot into the wind, which is why the horizon is soft.",
     width: 4000,
@@ -112,7 +112,7 @@ const photoSeeds: PhotoSeed[] = [
   {
     id: "01JQZ5F8S4M2X9K7C3V1B6N0A6",
     collectionSlug: "northern-light",
-    title: "Cabin window",
+    title: null,
     altText: "A lit cabin window against deep blue snow",
     caption: "The only warm light for twenty kilometres.",
     width: 4000,
@@ -125,7 +125,7 @@ const photoSeeds: PhotoSeed[] = [
   {
     id: "01JQZ5F8S4M2X9K7C3V1B6N0A7",
     collectionSlug: "northern-light",
-    title: "Star field",
+    title: null,
     altText: "A dense field of stars above bare birch trees",
     caption: null,
     width: 6000,
@@ -151,7 +151,7 @@ const photoSeeds: PhotoSeed[] = [
   {
     id: "01JQZ5F8S4M2X9K7C3V1B6N0A9",
     collectionSlug: "still-life",
-    title: "Chipped cup",
+    title: null,
     altText: "A chipped white cup on a dark wooden table",
     caption: "The chip is the reason the photograph exists.",
     width: 4000,

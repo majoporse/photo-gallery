@@ -118,7 +118,19 @@ export function photoAltText(photo: {
   }
 
   const title = photo.title?.trim();
-  return title || "Untitled photograph";
+  return title || "Photograph";
+}
+
+/**
+ * The public heading for a photo: its title, else its caption, else the
+ * collection. Never a placeholder.
+ */
+export function photoHeading(
+  title: string | null | undefined,
+  caption: string | null | undefined,
+  collectionName: string,
+): string {
+  return title?.trim() || caption?.trim() || collectionName;
 }
 
 export function dimensionLabel(

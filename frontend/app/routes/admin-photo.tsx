@@ -185,7 +185,7 @@ function PhotoForm({ draft }: { draft: PhotoDraft }) {
               className={INPUT}
             />
             <p className="mt-1 text-xs text-muted-foreground">
-              Empty becomes “Untitled photograph” on the public site.
+              Empty means no title is shown on the public site.
             </p>
           </div>
 

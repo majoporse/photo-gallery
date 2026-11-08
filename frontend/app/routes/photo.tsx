@@ -16,6 +16,7 @@ import { rethrowAs404 } from "~/lib/http.server";
 import {
   derivativeUrl,
   PHOTO_SIZES,
+  photoHeading,
   preferredWidth,
   scaledHeight,
 } from "~/lib/images";
@@ -43,19 +44,21 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
     return [{ title: `Photograph — ${site.name}` }];
   }
 
-  const { photo, caption, ogImage, ogImageWidth, ogImageHeight, pageUrl, jsonLd } =
-    loaderData;
-  const title = photo.title?.trim() || "Untitled photograph";
-  const description =
-    photo.altText?.trim() ||
-    caption?.trim() ||
-    "A photograph from the archive.";
+  const {
+    metaTitle,
+    description,
+    ogImage,
+    ogImageWidth,
+    ogImageHeight,
+    pageUrl,
+    jsonLd,
+  } = loaderData;
 
   return [
-    { title: `${title} — ${site.name}` },
+    { title: `${metaTitle} — ${site.name}` },
     { name: "description", content: description },
     { tagName: "link", rel: "canonical", href: pageUrl },
-    { property: "og:title", content: title },
+    { property: "og:title", content: metaTitle },
     { property: "og:description", content: description },
     { property: "og:type", content: "article" },
     { property: "og:url", content: pageUrl },
@@ -98,7 +101,9 @@ export async function loader({ params }: Route.LoaderArgs) {
     const ogImage = width
       ? derivativeUrl(imageBaseUrl, detail.photo.sha256, width, "jpg")
       : null;
-    const title = detail.photo.title?.trim() || "Untitled photograph";
+    const metaTitle =
+      photoHeading(detail.photo.title, detail.caption, detail.collectionName) ||
+      site.name;
     const description =
       detail.photo.altText?.trim() ||
       detail.caption?.trim() ||
@@ -107,7 +112,7 @@ export async function loader({ params }: Route.LoaderArgs) {
     const jsonLd = {
       "@context": "https://schema.org",
       "@type": "ImageObject",
-      name: title,
+      name: metaTitle,
       description,
       url: pageUrl,
       ...(ogImage && width
@@ -132,7 +137,8 @@ export async function loader({ params }: Route.LoaderArgs) {
     return {
       dehydratedState: dehydrated(queryClient),
       photo: detail.photo,
-      caption: detail.caption,
+      metaTitle,
+      description,
       ogImage,
       ogImageWidth: width ?? null,
       ogImageHeight: width
@@ -184,7 +190,10 @@ function PhotoContent({ id }: { id: string }) {
   }
 
   const { photo, caption, collectionSlug, collectionName, exif } = data;
-  const title = photo.title?.trim() || "Untitled photograph";
+  const captionText = caption?.trim();
+  const titleText = photo.title?.trim();
+  const heading = photoHeading(titleText, caption, collectionName);
+  const showCaption = Boolean(captionText && titleText);
   const entries = exifEntries(exif);
 
   return (
@@ -224,8 +233,10 @@ function PhotoContent({ id }: { id: string }) {
       </figure>
 
       <header className="mt-8 max-w-3xl">
-        <h1 className="font-heading text-4xl tracking-tight">{title}</h1>
-        {caption ? <p className="mt-4 text-muted-foreground">{caption}</p> : null}
+        <h1 className="font-heading text-4xl tracking-tight">{heading}</h1>
+        {showCaption ? (
+          <p className="mt-4 text-muted-foreground">{captionText}</p>
+        ) : null}
       </header>
 
       <section className="mt-10 max-w-3xl">
