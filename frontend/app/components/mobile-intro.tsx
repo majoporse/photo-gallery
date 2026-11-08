@@ -8,6 +8,7 @@ import {
 } from "motion/react";
 import type { PhotoSummary } from "~/api/generated/model";
 import { PhotoMedia } from "~/components/photo-media";
+import { SkipIntroButton } from "~/components/skip-intro-button";
 import { site } from "~/content/site";
 import { photoAspect } from "~/lib/photo-aspect";
 import { useRootData } from "~/lib/root-data";
@@ -164,6 +165,8 @@ export function MobileIntro({ photos }: MobileIntroProps) {
             />
           </span>
         </motion.div>
+
+        <SkipIntroButton track={trackRef} />
       </div>
     </section>
   );

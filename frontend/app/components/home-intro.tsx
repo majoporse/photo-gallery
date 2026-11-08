@@ -19,6 +19,7 @@ import {
 import type { PhotoSummary } from "~/api/generated/model";
 import { MobileIntro } from "~/components/mobile-intro";
 import { PhotoMedia } from "~/components/photo-media";
+import { SkipIntroButton } from "~/components/skip-intro-button";
 import { site } from "~/content/site";
 import { photoAspect } from "~/lib/photo-aspect";
 import { useIsMobile } from "~/lib/use-is-mobile";
@@ -150,6 +151,7 @@ function ScrollingIntro({ photos }: HomeIntroProps) {
   const openerAspect = photos[0] ? photoAspect(photos[0]) : 1.5;
   const { scale, ready } = useIntroScale(progress, openerAspect, stageRef);
   const drag = useIntroDrag(trackRef);
+  const mounted = useMounted();
 
   const rowX = useTransform(progress, TRAVEL, [
     "calc(0% + 0vw)",
@@ -286,6 +288,8 @@ function ScrollingIntro({ photos }: HomeIntroProps) {
             />
           </span>
         </motion.div>
+
+        {mounted ? <SkipIntroButton track={trackRef} /> : null}
       </div>
     </section>
   );
