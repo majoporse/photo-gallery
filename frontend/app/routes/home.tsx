@@ -8,6 +8,7 @@ import {
   useGetHome,
 } from "~/api/generated/gallery";
 import type { PhotoSummary } from "~/api/generated/model";
+import { CollectionCard } from "~/components/collection-card";
 import { FeaturedCarousel } from "~/components/featured-carousel";
 import { HomeIntro } from "~/components/home-intro";
 import { fixtureHome, fixtureIntro } from "~/dev/fixtures";
@@ -90,15 +91,7 @@ function HomeContent({ intro }: { intro: readonly PhotoSummary[] }) {
       </section>
 
       <section className="mx-auto max-w-6xl px-5 py-16">
-        <div className="flex items-baseline justify-between gap-4 border-b border-rule pb-3">
-          <h2 className="font-heading text-2xl tracking-tight">Featured</h2>
-          <Link
-            to="/collections"
-            className="text-sm text-muted-foreground hover:text-fg"
-          >
-            All collections
-          </Link>
-        </div>
+        <SectionHeading title="Featured" />
 
         {data.featured.length > 0 ? (
           <FeaturedCarousel photos={data.featured} />
@@ -108,25 +101,36 @@ function HomeContent({ intro }: { intro: readonly PhotoSummary[] }) {
       </section>
 
       <section className="mx-auto max-w-6xl px-5 pb-8">
-        <h2 className="border-b border-rule pb-3 font-heading text-2xl tracking-tight">
-          Collections
-        </h2>
-        <ul className="mt-2 divide-y divide-rule border-b border-rule">
-          {data.collections.map((collection) => (
-            <li key={collection.id}>
-              <Link
-                to={`/collections/${collection.slug}`}
-                className="flex items-baseline justify-between gap-4 py-4 hover:text-accent"
-              >
-                <span className="font-heading text-xl">{collection.name}</span>
-                <span className="text-sm text-muted-foreground">
-                  {collection.photoCount} photographs
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <SectionHeading title="Collections" />
+
+        {data.collections.length > 0 ? (
+          <ul className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {data.collections.map((collection) => (
+              <li key={collection.id}>
+                <CollectionCard collection={collection} compact />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-6 text-muted-foreground">
+            No collections have been published yet.
+          </p>
+        )}
       </section>
     </>
+  );
+}
+
+function SectionHeading({ title }: { title: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-b border-rule pb-3">
+      <h2 className="font-heading text-2xl tracking-tight">{title}</h2>
+      <Link
+        to="/collections"
+        className="text-sm text-muted-foreground hover:text-fg"
+      >
+        All collections
+      </Link>
+    </div>
   );
 }

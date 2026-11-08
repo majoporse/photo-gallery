@@ -16,6 +16,11 @@ export const FORMAT_MIME_TYPE: Record<DerivativeFormat, string> = {
  */
 export const GRID_SIZES =
   "(min-width: 1024px) 356px, (min-width: 640px) calc(50vw - 30px), calc(100vw - 40px)";
+/**
+ * Compact home-page preview: 4-up at lg, 3-up at sm, 2-up on mobile.
+ */
+export const COMPACT_GRID_SIZES =
+  "(min-width: 1152px) 266px, (min-width: 1024px) calc(25vw - 22px), (min-width: 640px) calc(33vw - 30px), calc(50vw - 28px)";
 export const CAROUSEL_SIZES =
   "(min-width: 1024px) 645px, (min-width: 640px) calc(72vw - 20px), calc(100vw - 20px)";
 export const PHOTO_SIZES =

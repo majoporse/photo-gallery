@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import type { CollectionSummary } from "~/api/generated/model";
 import { PhotoMedia } from "~/components/photo-media";
-import { GRID_SIZES } from "~/lib/images";
+import { COMPACT_GRID_SIZES, GRID_SIZES } from "~/lib/images";
 import { useRootData } from "~/lib/root-data";
 import { cn } from "~/lib/utils";
 
@@ -9,14 +9,18 @@ export function CollectionCard({
   collection,
   priority = false,
   naturalAspect = false,
+  compact = false,
 }: {
   collection: CollectionSummary;
   priority?: boolean;
   naturalAspect?: boolean;
+  /** Small fixed-aspect card for home-page previews; ignores `naturalAspect`. */
+  compact?: boolean;
 }) {
   const { imageBaseUrl } = useRootData();
+  const Heading = compact ? "h3" : "h2";
   const aspectRatio =
-    naturalAspect && collection.cover
+    !compact && naturalAspect && collection.cover
       ? `${collection.cover.width} / ${collection.cover.height}`
       : undefined;
 
@@ -37,7 +41,7 @@ export function CollectionCard({
             <PhotoMedia
               photo={collection.cover}
               imageBaseUrl={imageBaseUrl}
-              sizes={GRID_SIZES}
+              sizes={compact ? COMPACT_GRID_SIZES : GRID_SIZES}
               loading={priority ? "eager" : "lazy"}
               fetchPriority={priority ? "high" : "auto"}
               alt={`Cover photograph for ${collection.name}`}
@@ -45,11 +49,26 @@ export function CollectionCard({
             />
           ) : null}
         </div>
-        <div className="border-t border-rule px-3 py-3">
-          <h2 className="font-heading text-xl leading-tight">
+        <div
+          className={cn(
+            "border-t border-rule",
+            compact ? "px-2 py-2" : "px-3 py-3",
+          )}
+        >
+          <Heading
+            className={cn(
+              "font-heading leading-tight",
+              compact ? "text-base" : "text-xl",
+            )}
+          >
             {collection.name}
-          </h2>
-          <p className="mt-1 text-xs text-muted-foreground">
+          </Heading>
+          <p
+            className={cn(
+              "text-muted-foreground",
+              compact ? "mt-0.5 text-[11px]" : "mt-1 text-xs",
+            )}
+          >
             {collection.photoCount} photographs
           </p>
         </div>
