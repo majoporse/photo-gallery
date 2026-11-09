@@ -116,6 +116,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "maxParallelRenders": {
+          "type": "integer",
+          "minimum": 1
+        },
         "resources": {
           "$ref": "#/definitions/resources"
         }

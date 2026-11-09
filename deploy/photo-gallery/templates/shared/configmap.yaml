@@ -17,3 +17,5 @@ data:
   Auth__Issuer: "photo-gallery"
   Auth__Audience: "photo-gallery-admin"
   Cors__AllowedOrigin: {{ printf "https://%s" .Values.ingress.siteHost | quote }}
+  # Worker-only in practice; the API and notifier ignore it.
+  Uploads__MaxParallelRenders: {{ .Values.worker.maxParallelRenders | default 2 | quote }}

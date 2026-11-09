@@ -31,6 +31,13 @@ The handler is marked `[WolverineHandler]` rather than relying on a naming
 convention, and the integration tests invoke it directly without starting a
 queue.
 
+## Tuning
+
+`Uploads__MaxParallelRenders` (default `2`) caps how many photographs this
+process encodes at once. It is deliberately tied to the container's CPU and
+memory limits: each slot holds a 2048px encode and its pixel cache. Raise all
+three together, not the cap alone.
+
 ## What a message does
 
 1. Ask the bucket for the object's length and refuse it over 50 MB without

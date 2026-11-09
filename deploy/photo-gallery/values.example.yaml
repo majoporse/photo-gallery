@@ -44,13 +44,16 @@ api:
 # competes with request serving, and should be able to scale on its own.
 worker:
   replicas: 1
+  # Simultaneous encodes per worker process. Each slot holds a 2048px encode
+  # and its pixel cache, so raise this with resources.limits.cpu and memory.
+  maxParallelRenders: 2
   resources:
     requests:
       cpu: 250m
       memory: 256Mi
     limits:
-      # Two 2048px encodes are held at a time; Magick's pixel cache spills to
-      # the emptyDir mounted at /tmp.
+      # Sized for maxParallelRenders: each slot holds one 2048px encode;
+      # Magick's pixel cache spills to the emptyDir mounted at /tmp.
       cpu: "2"
       memory: 2Gi
 

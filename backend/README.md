@@ -78,6 +78,7 @@ Environment variables use `__` for nesting.
 | `Admin__PasswordHash` | PBKDF2 hash, see below |
 | `Auth__SigningKey` | HS256 key, 32+ bytes |
 | `Cors__AllowedOrigin` | the SPA origin, e.g. `https://gallery.example.com` |
+| `Uploads__MaxParallelRenders` | worker: simultaneous encodes, default `2` |
 
 `example.json` next to this README lists every key with its development default.
 It is a reference only: nothing loads it, and the credentials in it are the same

@@ -196,12 +196,19 @@ value equal to the existing password, or pin
 | `api.replicas` | `2` | API replica count. |
 | `api.resources` | requests `100m`/`256Mi`, limits `1`/`1Gi` | API resources. |
 | `worker.replicas` | `1` | Image worker replicas. Every replica competes for queue messages. |
+| `worker.maxParallelRenders` | `2` | Simultaneous encodes per worker process. Raise with `worker.resources.limits.cpu` and `memory`, not on its own. |
 | `worker.resources` | requests `250m`/`256Mi`, limits `2`/`2Gi` | Render resources. |
 | `notifier.replicas` | `1` (schema-enforced) | Exactly one: it consumes the status queue. |
 | `notifier.resources` | requests `50m`/`128Mi`, limits `500m`/`512Mi` | Stream resources. |
 | `web.replicas` | `2` | Web replica count. |
 | `web.resources` | requests `100m`/`128Mi`, limits `500m`/`256Mi` | Web resources. |
 | `podAntiAffinity` | `preferred` | `required` leaves a second replica Pending on a single-node cluster. |
+
+`worker.maxParallelRenders` and `worker.resources` move together: each render
+slot holds a 2048px encode and its pixel cache. The default `2` matches the
+default 2 CPU / 2Gi limit; to match the admin's three concurrent browser
+uploads, start at `maxParallelRenders: 3` with `cpu: "3"` / `memory: 3Gi` and
+measure before going further.
 
 The API and web Deployments use `maxUnavailable: 0` / `maxSurge: 1`; the worker
 and notifier use `maxUnavailable: 1` / `maxSurge: 0`.

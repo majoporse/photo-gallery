@@ -15,11 +15,26 @@ namespace Gallery.Worker.Application.Processing;
 public sealed class UploadPipeline(
     IObjectStore store,
     IImageProcessor processor,
-    IImageFormatDetector detector)
+    IImageFormatDetector detector,
+    int maxParallelRenders = 2)
 {
-    // Eight simultaneous 2048px encodes would hold several hundred megabytes of
-    // pixel buffers; two at a time keeps memory predictable.
-    private readonly SemaphoreSlim _concurrency = new(initialCount: 2, maxCount: 2);
+    // Each slot holds one 2048px encode and its pixel cache. The host sets this
+    // from Uploads:MaxParallelRenders (default 2) to match the container's CPU
+    // and memory limits; the chart keeps all three in step.
+    private readonly SemaphoreSlim _concurrency = CreateConcurrency(maxParallelRenders);
+
+    private static SemaphoreSlim CreateConcurrency(int maxParallelRenders)
+    {
+        if (maxParallelRenders < 1)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxParallelRenders),
+                maxParallelRenders,
+                "Uploads:MaxParallelRenders must be at least 1.");
+        }
+
+        return new SemaphoreSlim(maxParallelRenders, maxParallelRenders);
+    }
 
     public async Task<UploadResult> ProcessAsync(
         string photoId,
