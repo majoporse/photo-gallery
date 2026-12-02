@@ -70,7 +70,10 @@ Public routes use **server `loader`s**:
 - `/collections` — `GET /api/v1/collections`
 - `/collections/:slug` — `GET /api/v1/collections/{slug}` and
   `/api/v1/collections/{slug}/photos?page=N`
-- `/photos/:id` — `GET /api/v1/photos/{id}`
+- `/photos/:id` — `GET /api/v1/photos/{id}` plus non-blocking
+  `GET /api/v1/photos/{id}/similar` for **More like this**
+- `/search` — `GET /api/v1/search?q=...`, server-ranked multilingual results;
+  an absent/blank query shows the search prompt rather than inventing results
 
 Each loader creates its own `QueryClient` (per request), fetches through the
 Orval-generated query options, and returns `dehydrate(queryClient)`. The route
@@ -207,11 +210,18 @@ payload, `datetime-local` conversions and collection ordering).
 
 ## End-to-end tests
 
+From the repository root, select the deterministic provider explicitly and pair
+it with the allowed Development host environment. No Gemini key or outbound
+inference is used. The first test requires a genuinely empty archive; recreating
+the local volumes is mandatory on seeded or reused stacks. **This deletes the
+disposable local database and object-storage data.**
+
 ```bash
-docker compose up -d          # from the repository root
-npm run test:e2e
+docker compose down -v
+SEED_ENABLED=false EMBEDDINGS_PROVIDER=Deterministic DOTNET_ENVIRONMENT=Development docker compose up -d --build
+cd frontend && npm run test:e2e
 ```
 
-Playwright covers the visitor path (grid, lightbox keyboard and focus, photo metadata), the owner path (sign in, create a collection, upload a valid and an invalid file, confirm persistence) and the edges (logged-out admin redirect, 404, sitemap). Each run provisions its own collection through the admin API and soft-deletes it afterwards, so it does not depend on demo content.
+Playwright covers the visitor path (grid, lightbox keyboard and focus, photo metadata, multilingual SSR search, unavailable/empty states and More like this), the owner path (sign in, create a collection, upload a valid and an invalid file, confirm persistence) and the edges (logged-out admin redirect, 404, sitemap). Each run provisions its own collection through the admin API and soft-deletes it afterwards, so it does not depend on demo content.
 
-The suite signs in several times a minute from one IP, which is why Compose sets `Auth__LoginPermitLimit=50`; production keeps the default of 5.
+The suite signs in several times a minute from one IP, which is why Compose sets `Auth__LoginPermitLimit=50`; production keeps the default of 5. Real local browser testing instead leaves `EMBEDDINGS_PROVIDER` unset (Gemini) and requires `GEMINI_API_KEY` in the repository-root `.env`. Do not use the deterministic provider in Production.

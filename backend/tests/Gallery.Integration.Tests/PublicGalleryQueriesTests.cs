@@ -171,6 +171,81 @@ public sealed class PublicGalleryQueriesTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task Text_search_ranks_the_whole_archive_without_mixing_models_or_deleted_photos()
+    {
+        var model = $"search-{Ulid.NewUlid()}";
+        var firstSlug = NewSlug("search-first");
+        var secondSlug = NewSlug("search-second");
+        await using var database = fixture.CreateContext();
+
+        var firstCollection = Collection.Create("Search first", firstSlug, Now);
+        var secondCollection = Collection.Create("Search second", secondSlug, Now);
+        database.Collections.AddRange(firstCollection, secondCollection);
+
+        var closest = NewPhoto(firstCollection.Id, position: 0, width: 1600);
+        var next = NewPhoto(secondCollection.Id, position: 0, width: 1400);
+        var farthest = NewPhoto(firstCollection.Id, position: 1, width: 1200);
+        var deleted = NewPhoto(secondCollection.Id, position: 1, width: 1000);
+        var otherModel = NewPhoto(secondCollection.Id, position: 2, width: 800);
+        database.Photos.AddRange(closest, next, farthest, deleted, otherModel);
+        deleted.SoftDelete(Now);
+
+        database.PhotoEmbeddings.AddRange(
+            new PhotoEmbedding(closest.Id, model, Now, new Pgvector.Vector(Vector(1, 0, 0))),
+            new PhotoEmbedding(next.Id, model, Now, new Pgvector.Vector(Vector(0.9f, 0.1f, 0))),
+            new PhotoEmbedding(farthest.Id, model, Now, new Pgvector.Vector(Vector(0, 1, 0))),
+            new PhotoEmbedding(deleted.Id, model, Now, new Pgvector.Vector(Vector(1, 0, 0))),
+            new PhotoEmbedding(otherModel.Id, "another-model", Now, new Pgvector.Vector(Vector(1, 0, 0))));
+        await database.SaveChangesAsync();
+
+        await using var read = fixture.CreateContext();
+        var queries = new PublicGalleryQueries(read);
+
+        var results = await queries.SearchAsync(model, Vector(1, 0, 0), limit: 24, default);
+
+        Assert.Equal(new[] { closest.Id, next.Id, farthest.Id }, results.Select(photo => photo.Id));
+    }
+
+    [Fact]
+    public async Task Similar_search_uses_the_source_model_and_distinguishes_missing_sources_from_missing_vectors()
+    {
+        var model = $"similar-{Ulid.NewUlid()}";
+        var slug = NewSlug("similar");
+        await using var database = fixture.CreateContext();
+
+        var collection = Collection.Create("Similar", slug, Now);
+        database.Collections.Add(collection);
+
+        var source = NewPhoto(collection.Id, position: 0, width: 1600);
+        var next = NewPhoto(collection.Id, position: 1, width: 1400);
+        var farthest = NewPhoto(collection.Id, position: 2, width: 1200);
+        var otherModel = NewPhoto(collection.Id, position: 3, width: 1000);
+        var withoutEmbedding = NewPhoto(collection.Id, position: 4, width: 800);
+        var deleted = NewPhoto(collection.Id, position: 5, width: 1000);
+        database.Photos.AddRange(source, next, farthest, otherModel, withoutEmbedding, deleted);
+        deleted.SoftDelete(Now);
+
+        database.PhotoEmbeddings.AddRange(
+            new PhotoEmbedding(source.Id, model, Now, new Pgvector.Vector(Vector(1, 0, 0))),
+            new PhotoEmbedding(next.Id, model, Now, new Pgvector.Vector(Vector(0.9f, 0.1f, 0))),
+            new PhotoEmbedding(farthest.Id, model, Now, new Pgvector.Vector(Vector(0, 1, 0))),
+            new PhotoEmbedding(otherModel.Id, "another-model", Now, new Pgvector.Vector(Vector(1, 0, 0))),
+            new PhotoEmbedding(deleted.Id, model, Now, new Pgvector.Vector(Vector(1, 0, 0))));
+        await database.SaveChangesAsync();
+
+        await using var read = fixture.CreateContext();
+        var queries = new PublicGalleryQueries(read);
+
+        var results = await queries.GetSimilarAsync(source.Id, limit: 2, default);
+
+        Assert.Equal(new[] { next.Id, farthest.Id }, results!.Select(photo => photo.Id));
+        var withoutVector = await queries.GetSimilarAsync(withoutEmbedding.Id, limit: 24, default);
+        Assert.NotNull(withoutVector);
+        Assert.Empty(withoutVector);
+        Assert.Null(await queries.GetSimilarAsync(Ulid.NewUlid().ToString(), limit: 24, default));
+    }
+
+    [Fact]
     public async Task Unknown_slugs_return_null_rather_than_an_empty_page()
     {
         await using var read = fixture.CreateContext();
@@ -183,6 +258,13 @@ public sealed class PublicGalleryQueriesTests(PostgresFixture fixture)
 
     private static string NewSlug(string prefix) =>
         $"{prefix}-{Ulid.NewUlid().ToString()[..10].ToLowerInvariant()}";
+
+    private static float[] Vector(params float[] leadingDimensions)
+    {
+        var values = new float[1536];
+        leadingDimensions.CopyTo(values, 0);
+        return values;
+    }
 
     private static Photo NewPhoto(
         string collectionId,

@@ -5,8 +5,10 @@ using Gallery.Api.Configuration;
 using Gallery.Api.Uploads;
 using Gallery.Application.Admin;
 using Gallery.Application.Gallery;
+using Gallery.Application.Storage;
 using Gallery.Application.Uploads;
 using Gallery.Contracts.Uploads;
+using Gallery.Embeddings;
 using Gallery.Infrastructure;
 using Gallery.Infrastructure.Seeding;
 using Gallery.Infrastructure.Storage;
@@ -36,6 +38,7 @@ if (PasswordHasherCli.TryRun(args, Console.Out, Console.Error) is { } exitCode)
 }
 
 var builder = WebApplication.CreateBuilder(args);
+var isDocumentGeneration = args.Any(arg => arg.StartsWith("--applicationName", StringComparison.Ordinal));
 
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi("v1", options =>
@@ -99,6 +102,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 
 builder.Services.AddObjectStorage(builder.Configuration);
 builder.Services.AddDemoSeeding(builder.Configuration);
+builder.Services.AddEmbeddings(builder.Configuration, builder.Environment.IsProduction());
 
 // Empty rather than null: addresses are configured in every real environment,
 // and a null here would fail at registration instead of at first query.
@@ -106,18 +110,23 @@ builder.Services.AddDemoSeeding(builder.Configuration);
 // site of the reply handler and will not resolve the scoped registration; the
 // scoped one below keeps the rest of the API injecting a context as before.
 builder.Services.AddDbContextFactory<GalleryDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("Gallery") ?? string.Empty));
+    options.UseNpgsql(
+        builder.Configuration.GetConnectionString("Gallery") ?? string.Empty,
+        npgsql => npgsql.UseVector()));
 builder.Services.AddScoped(provider =>
     provider.GetRequiredService<IDbContextFactory<GalleryDbContext>>().CreateDbContext());
 builder.Services.AddScoped<IPublicGalleryQueries, PublicGalleryQueries>();
 builder.Services.AddScoped<IAdminGallery, AdminGallery>();
 builder.Services.AddScoped<IUploadService, UploadCommands>();
+builder.Services.AddScoped<ProcessingArtifactCleaner>();
+builder.Services.AddScoped<ProcessingArtifactCleanup>();
 builder.Services.AddHostedService<UploadSweeper>();
 builder.Services.AddSingleton(TimeProvider.System);
 
 builder.Services.AddOptions<AdminOptions>().BindConfiguration(AdminOptions.SectionName);
 builder.Services.AddOptions<AuthOptions>().BindConfiguration(AuthOptions.SectionName);
 builder.Services.AddOptions<CorsOptions>().BindConfiguration(CorsOptions.SectionName);
+builder.Services.AddOptions<SearchOptions>().BindConfiguration(SearchOptions.SectionName);
 
 var signingKey = builder.Configuration[ConfigurationKeys.Auth.SigningKey];
 if (string.IsNullOrWhiteSpace(signingKey))
@@ -183,6 +192,17 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = permitLimit,
             Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        }));
+
+    var search = builder.Configuration.GetSection(SearchOptions.SectionName).Get<SearchOptions>()
+        ?? new SearchOptions();
+    options.AddPolicy("search", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = search.PermitLimit,
+            Window = TimeSpan.FromSeconds(search.WindowSeconds),
             QueueLimit = 0,
         }));
 });
@@ -275,10 +295,12 @@ app.MapScalarApiReference("/docs", (options, context) =>
         $"{context.Request.Scheme}://{context.Request.Host}/openapi/{{documentName}}.json";
 });
 
+app.Services.GetRequiredService<IOptions<EmbeddingOptions>>().Value
+    .Validate(app.Environment.IsProduction(), requireApiKey: false);
+
 // The OpenAPI document is produced by running this entry point at build time,
-// where deployment configuration does not exist. Logging a missing-secret error
-// there would make every build look broken, so the warning is skipped for it.
-var isDocumentGeneration = args.Any(arg => arg.StartsWith("--applicationName", StringComparison.Ordinal));
+// where deployment configuration does not exist. Missing-secret diagnostics
+// are therefore skipped while the document is generated.
 if (!isDocumentGeneration)
 {
     var missing = RequiredSettings.Missing(app.Configuration);

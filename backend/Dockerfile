@@ -4,6 +4,7 @@ WORKDIR /src
 # Restore before copying sources so a code change does not re-download packages.
 COPY Directory.Build.props Directory.Packages.props Gallery.slnx ./
 COPY src/common/Gallery.Policy/Gallery.Policy.csproj src/common/Gallery.Policy/
+COPY src/common/Gallery.Embeddings/Gallery.Embeddings.csproj src/common/Gallery.Embeddings/
 COPY src/contracts/Gallery.Contracts/Gallery.Contracts.csproj src/contracts/Gallery.Contracts/
 COPY src/gallery/Gallery.Domain/Gallery.Domain.csproj src/gallery/Gallery.Domain/
 COPY src/gallery/Gallery.Application/Gallery.Application.csproj src/gallery/Gallery.Application/

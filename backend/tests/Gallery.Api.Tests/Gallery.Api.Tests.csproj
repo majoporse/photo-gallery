@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/gallery/Gallery.Api/Gallery.Api.csproj" />
+    <ProjectReference Include="../../src/common/Gallery.Embeddings/Gallery.Embeddings.csproj" />
   </ItemGroup>
 
 </Project>

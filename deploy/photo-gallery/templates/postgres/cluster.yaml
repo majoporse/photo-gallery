@@ -8,6 +8,9 @@ metadata:
     {{- include "photo-gallery.labels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
 spec:
+  # Official CNPG standard operand. Its amd64 SBOM verifies PostgreSQL 18.7
+  # and postgresql-18-pgvector 0.8.7-2.pgdg13+1.
+  imageName: {{ .Values.platform.postgres.image | quote }}
   instances: 1
   storage:
     size: {{ .Values.platform.postgres.storage | quote }}
@@ -17,4 +20,6 @@ spec:
       owner: {{ .Values.secrets.postgres.username | quote }}
       secret:
         name: {{ .Values.secrets.postgres.secretName }}
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS vector
 {{- end }}

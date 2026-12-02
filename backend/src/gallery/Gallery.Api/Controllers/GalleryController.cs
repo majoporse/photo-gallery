@@ -1,12 +1,48 @@
 using Gallery.Application.Gallery;
+using Gallery.Embeddings;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace Gallery.Api.Controllers;
 
 [ApiController]
 [Route("api/v1")]
-public sealed class GalleryController(IPublicGalleryQueries queries) : ControllerBase
+public sealed class GalleryController(
+    IPublicGalleryQueries queries,
+    IEmbeddingProvider embeddings,
+    IOptions<EmbeddingOptions> embeddingOptions) : ControllerBase
 {
+    [HttpGet("search")]
+    [EndpointName("SearchPhotos")]
+    [EnableRateLimiting("search")]
+    [ProducesResponseType<IReadOnlyList<PhotoSummary>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<HttpValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
+    public async Task<ActionResult<IReadOnlyList<PhotoSummary>>> Search(
+        [FromQuery] SearchQuery search,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var embedding = await embeddings.EmbedTextAsync(search.ResolveQuery(), cancellationToken);
+            var photos = await queries.SearchAsync(
+                embeddingOptions.Value.Model,
+                embedding.Values,
+                search.ResolveLimit(),
+                cancellationToken);
+            return Ok(photos);
+        }
+        catch (EmbeddingProviderException)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Search temporarily unavailable",
+                detail: "Photo search is temporarily unavailable. Please try again later.");
+        }
+    }
+
     [HttpGet("collections")]
     [EndpointName("ListCollections")]
     [ProducesResponseType<PagedResult<CollectionSummary>>(StatusCodes.Status200OK, "application/json")]
@@ -44,6 +80,20 @@ public sealed class GalleryController(IPublicGalleryQueries queries) : Controlle
         var (page, pageSize) = paging.Resolve();
         var photos = await queries.ListPhotosAsync(slug, page, pageSize, cancellationToken);
         return photos is null ? NotFoundProblem("Collection") : Ok(photos);
+    }
+
+    [HttpGet("photos/{id}/similar")]
+    [EndpointName("GetSimilarPhotos")]
+    [ProducesResponseType<IReadOnlyList<PhotoSummary>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<HttpValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<ActionResult<IReadOnlyList<PhotoSummary>>> GetSimilar(
+        string id,
+        [FromQuery] SimilarQuery similar,
+        CancellationToken cancellationToken)
+    {
+        var photos = await queries.GetSimilarAsync(id, similar.ResolveLimit(), cancellationToken);
+        return photos is null ? NotFoundProblem("Photo") : Ok(photos);
     }
 
     [HttpGet("photos/{id}")]

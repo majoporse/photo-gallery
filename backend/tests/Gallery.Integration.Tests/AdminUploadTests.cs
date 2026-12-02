@@ -6,11 +6,14 @@ using Gallery.Application.Uploads;
 using Gallery.Contracts.Uploads;
 using Gallery.Domain.Collections;
 using Gallery.Domain.Uploads;
+using Gallery.Embeddings;
+using Gallery.Infrastructure.Uploads;
 using Gallery.Persistence;
 using Gallery.Policy;
 using Gallery.Worker.Application.Processing;
 using ImageMagick;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using ApiStorage = Gallery.Infrastructure.Storage;
 using WorkerApp = Gallery.Worker.Application.Storage;
@@ -76,8 +79,12 @@ public sealed class AdminUploadTests(FullStackFixture fixture)
         await using var read = fixture.Postgres.CreateContext();
         var upload = await read.Uploads.SingleAsync(candidate => candidate.Id == begun.Value.UploadId);
         var photo = await read.Photos.SingleAsync(candidate => candidate.CollectionId == collection.Id);
+        var embedding = await read.PhotoEmbeddings.SingleAsync(candidate => candidate.PhotoId == photo.Id);
 
         Assert.Equal(UploadStatus.Succeeded, upload.Status);
+        Assert.Equal("gemini-embedding-2", embedding.ModelId);
+        Assert.Equal(1536, embedding.Value.ToArray().Length);
+        Assert.Equal(1, embedding.Value.ToArray()[0]);
         Assert.Equal(photo.Id, upload.PhotoId);
         Assert.Equal(0, photo.Position);
         Assert.Equal(1600, photo.Width);
@@ -113,7 +120,270 @@ public sealed class AdminUploadTests(FullStackFixture fixture)
         await harness.ApplyAsync(harness.Results.Published.OfType<PhotoProcessed>().Single());
 
         await using var read = fixture.Postgres.CreateContext();
+        var photoId = await read.Uploads
+            .Where(upload => upload.Id == begun.Value.UploadId)
+            .Select(upload => upload.PhotoId)
+            .SingleAsync();
         Assert.Equal(1, await read.Photos.CountAsync(photo => photo.CollectionId == collection.Id));
+        Assert.Equal(1, await read.PhotoEmbeddings.CountAsync(embedding => embedding.PhotoId == photoId));
+    }
+
+    [Fact]
+    public async Task Terminal_provider_failure_rejects_and_removes_processing_artifacts_idempotently()
+    {
+        await using var database = fixture.Postgres.CreateContext();
+        var embeddings = new FailingEmbeddingProvider();
+        var harness = Create(database, embeddings);
+        var collection = await CreateCollection(database);
+        var bytes = CreateJpeg(1600, 1000, MagickColors.OrangeRed);
+        var begun = await harness.Commands.BeginAsync(
+            collection.Id,
+            new BeginUpload("provider-failure.jpg", bytes.Length),
+            default);
+
+        await PutAsync(harness.ApiStore, begun.Value!.Key, bytes);
+        await harness.Commands.CompleteAsync(begun.Value.UploadId, default);
+        await harness.ProcessAsync(begun.Value.UploadId);
+
+        await using var read = fixture.Postgres.CreateContext();
+        var upload = await read.Uploads.SingleAsync(candidate => candidate.Id == begun.Value.UploadId);
+        Assert.Equal(UploadStatus.Rejected, upload.Status);
+        Assert.Equal(UploadRejection.ProcessingFailed, upload.Rejection);
+        Assert.Equal("provider unavailable", upload.Failure);
+        Assert.False(await read.Photos.AnyAsync(photo => photo.CollectionId == collection.Id));
+        Assert.False(await read.PhotoEmbeddings.AnyAsync(embedding => embedding.PhotoId == upload.PhotoId));
+        await AssertProcessingArtifactsRemoved(harness, begun.Value.Key, bytes);
+
+        var rejected = harness.Results.Published.OfType<UploadRejected>().Single();
+        await harness.ApplyAsync(rejected);
+        await harness.ApplyAsync(rejected);
+        await AssertProcessingArtifactsRemoved(harness, begun.Value.Key, bytes);
+    }
+
+    [Fact]
+    public async Task Partial_derivative_failure_cleans_every_attempt_and_a_late_retry_keeps_the_original_failure()
+    {
+        await using var database = fixture.Postgres.CreateContext();
+        var workerStore = new WorkerStorage.S3ObjectStore(Options.Create(fixture.Seaweed.WorkerOptions));
+        var failingStore = new FailAfterPutsObjectStore(workerStore, successfulPuts: 2);
+        var harness = Create(database, pipelineStore: failingStore);
+        var collection = await CreateCollection(database);
+        var bytes = CreateJpeg(1600, 1000, MagickColors.MediumOrchid);
+        var begun = await harness.Commands.BeginAsync(
+            collection.Id,
+            new BeginUpload("partial-ladder.jpg", bytes.Length),
+            default);
+
+        await PutAsync(harness.ApiStore, begun.Value!.Key, bytes);
+        await harness.Commands.CompleteAsync(begun.Value.UploadId, default);
+        await harness.ProcessAsync(begun.Value.UploadId);
+
+        Assert.Equal(3, failingStore.PutAttempts);
+        await AssertProcessingArtifactsRemoved(harness, begun.Value.Key, bytes);
+
+        await using var firstRead = fixture.Postgres.CreateContext();
+        var rejected = await firstRead.Uploads.SingleAsync(candidate => candidate.Id == begun.Value.UploadId);
+        Assert.Equal(UploadRejection.ProcessingFailed, rejected.Rejection);
+        Assert.Equal("derivative write failed", rejected.Failure);
+
+        await harness.ProcessAsync(begun.Value.UploadId);
+
+        await using var secondRead = fixture.Postgres.CreateContext();
+        var lateRetry = await secondRead.Uploads.SingleAsync(candidate => candidate.Id == begun.Value.UploadId);
+        Assert.Equal(UploadRejection.ProcessingFailed, lateRetry.Rejection);
+        Assert.Equal("derivative write failed", lateRetry.Failure);
+        await AssertProcessingArtifactsRemoved(harness, begun.Value.Key, bytes);
+    }
+
+    [Fact]
+    public async Task Failed_duplicate_content_keeps_derivatives_used_by_a_published_photo()
+    {
+        await using var database = fixture.Postgres.CreateContext();
+        var collection = await CreateCollection(database);
+        var bytes = CreateJpeg(1200, 800);
+        var firstHarness = Create(database);
+        var first = await firstHarness.Commands.BeginAsync(
+            collection.Id,
+            new BeginUpload("published.jpg", bytes.Length),
+            default);
+        await PutAsync(firstHarness.ApiStore, first.Value!.Key, bytes);
+        await firstHarness.Commands.CompleteAsync(first.Value.UploadId, default);
+        await firstHarness.ProcessAsync(first.Value.UploadId);
+
+        var failingHarness = Create(database, new FailingEmbeddingProvider());
+        var second = await failingHarness.Commands.BeginAsync(
+            collection.Id,
+            new BeginUpload("failed-duplicate.jpg", bytes.Length),
+            default);
+        await PutAsync(failingHarness.ApiStore, second.Value!.Key, bytes);
+        await failingHarness.Commands.CompleteAsync(second.Value.UploadId, default);
+        await failingHarness.ProcessAsync(second.Value.UploadId);
+
+        var sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        var sharedKey = DerivativeKeys.For(
+            sha256,
+            new WorkerApp.RenderedDerivative(320, DerivativeFormat.Jpeg, []));
+        Assert.False(await failingHarness.ApiStore.ExistsAsync(ObjectBucket.Private, second.Value.Key, default));
+        Assert.True(await failingHarness.ApiStore.ExistsAsync(ObjectBucket.Public, sharedKey, default));
+        await using var read = fixture.Postgres.CreateContext();
+        Assert.Equal(1, await read.Photos.CountAsync(photo => photo.CollectionId == collection.Id));
+    }
+
+    [Fact]
+    public async Task Failed_upload_preserves_derivatives_for_an_in_flight_identical_upload()
+    {
+        await using var database = fixture.Postgres.CreateContext();
+        var collection = await CreateCollection(database);
+        var bytes = CreateJpeg(1200, 800, MagickColors.DarkCyan);
+        var failingHarness = Create(database, new FailingEmbeddingProvider());
+        var succeedingHarness = Create(database);
+
+        var failed = await failingHarness.Commands.BeginAsync(
+            collection.Id,
+            new BeginUpload("failed-in-flight.jpg", bytes.Length),
+            default);
+        await PutAsync(failingHarness.ApiStore, failed.Value!.Key, bytes);
+        await failingHarness.Commands.CompleteAsync(failed.Value.UploadId, default);
+
+        var accepted = await succeedingHarness.Commands.BeginAsync(
+            collection.Id,
+            new BeginUpload("accepted-in-flight.jpg", bytes.Length),
+            default);
+        await PutAsync(succeedingHarness.ApiStore, accepted.Value!.Key, bytes);
+        await succeedingHarness.Commands.CompleteAsync(accepted.Value.UploadId, default);
+
+        await failingHarness.ProcessAsync(failed.Value.UploadId);
+
+        var sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        var sharedKey = DerivativeKeys.For(
+            sha256,
+            new WorkerApp.RenderedDerivative(320, DerivativeFormat.Jpeg, []));
+        Assert.True(await succeedingHarness.ApiStore.ExistsAsync(ObjectBucket.Public, sharedKey, default));
+
+        await succeedingHarness.ProcessAsync(accepted.Value.UploadId);
+
+        Assert.True(await succeedingHarness.ApiStore.ExistsAsync(ObjectBucket.Public, sharedKey, default));
+        await using var read = fixture.Postgres.CreateContext();
+        Assert.Equal(1, await read.Photos.CountAsync(photo => photo.CollectionId == collection.Id));
+    }
+
+    [Fact]
+    public async Task Concurrent_success_and_cleanup_share_one_content_ownership_decision()
+    {
+        await using var database = fixture.Postgres.CreateContext();
+        var collection = await CreateCollection(database);
+        var bytes = CreateJpeg(1200, 800, MagickColors.DarkGoldenrod);
+        var succeedingHarness = Create(database);
+        var failingHarness = Create(database, new FailingEmbeddingProvider());
+
+        var accepted = await succeedingHarness.Commands.BeginAsync(
+            collection.Id,
+            new BeginUpload("accepted-race.jpg", bytes.Length),
+            default);
+        await PutAsync(succeedingHarness.ApiStore, accepted.Value!.Key, bytes);
+        await succeedingHarness.Commands.CompleteAsync(accepted.Value.UploadId, default);
+        await succeedingHarness.Worker.Handle(succeedingHarness.Command(accepted.Value.UploadId), default);
+        var processed = succeedingHarness.Results.Published.OfType<PhotoProcessed>().Single();
+
+        var failed = await failingHarness.Commands.BeginAsync(
+            collection.Id,
+            new BeginUpload("failed-race.jpg", bytes.Length),
+            default);
+        await PutAsync(failingHarness.ApiStore, failed.Value!.Key, bytes);
+        await failingHarness.Commands.CompleteAsync(failed.Value.UploadId, default);
+        var failure = await Record.ExceptionAsync(() =>
+            failingHarness.Worker.Handle(failingHarness.Command(failed.Value.UploadId), default));
+        var rejected = ProcessingFailure.Reject(failingHarness.Command(failed.Value.UploadId), failure!);
+
+        await using var blocker = fixture.Postgres.CreateContext();
+        await using var blockingTransaction = await blocker.Database.BeginTransactionAsync();
+        await ProcessingArtifactCleanup.AcquireAsync(blocker, default);
+
+        var completing = succeedingHarness.Api.Handle(processed, default);
+        var cleaning = failingHarness.Api.Handle(rejected, default);
+        await Task.Delay(100);
+        Assert.False(completing.IsCompleted);
+        Assert.False(cleaning.IsCompleted);
+
+        await blockingTransaction.CommitAsync();
+        await Task.WhenAll(completing, cleaning);
+
+        var sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        var sharedKey = DerivativeKeys.For(
+            sha256,
+            new WorkerApp.RenderedDerivative(320, DerivativeFormat.Jpeg, []));
+        Assert.True(await succeedingHarness.ApiStore.ExistsAsync(ObjectBucket.Public, sharedKey, default));
+        await using var read = fixture.Postgres.CreateContext();
+        var acceptedUpload = await read.Uploads.SingleAsync(upload => upload.Id == accepted.Value.UploadId);
+        Assert.Equal(UploadStatus.Succeeded, acceptedUpload.Status);
+    }
+
+    [Fact]
+    public async Task Same_upload_never_becomes_successful_after_terminal_cleanup_or_rejected_after_success()
+    {
+        await using var database = fixture.Postgres.CreateContext();
+        var collection = await CreateCollection(database);
+        var bytes = CreateJpeg(1200, 800, MagickColors.DarkKhaki);
+        var succeedingHarness = Create(database);
+        var failingHarness = Create(database, new FailingEmbeddingProvider());
+        var begun = await succeedingHarness.Commands.BeginAsync(
+            collection.Id,
+            new BeginUpload("same-upload-race.jpg", bytes.Length),
+            default);
+        await PutAsync(succeedingHarness.ApiStore, begun.Value!.Key, bytes);
+        await succeedingHarness.Commands.CompleteAsync(begun.Value.UploadId, default);
+
+        var command = succeedingHarness.Command(begun.Value.UploadId);
+        await succeedingHarness.Worker.Handle(command, default);
+        var processed = succeedingHarness.Results.Published.OfType<PhotoProcessed>().Single();
+        var failure = await Record.ExceptionAsync(() => failingHarness.Worker.Handle(command, default));
+        var rejected = ProcessingFailure.Reject(command, failure!);
+
+        await using var blocker = fixture.Postgres.CreateContext();
+        await using var blockingTransaction = await blocker.Database.BeginTransactionAsync();
+        await ProcessingArtifactCleanup.AcquireAsync(blocker, default);
+        var cleaning = failingHarness.Api.Handle(rejected, default);
+        var completing = succeedingHarness.Api.Handle(processed, default);
+        await Task.Delay(100);
+        await blockingTransaction.CommitAsync();
+        await Task.WhenAll(cleaning, completing);
+
+        await using var read = fixture.Postgres.CreateContext();
+        var upload = await read.Uploads.SingleAsync(candidate => candidate.Id == begun.Value.UploadId);
+        var sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        var derivativeKey = DerivativeKeys.For(
+            sha256,
+            new WorkerApp.RenderedDerivative(320, DerivativeFormat.Jpeg, []));
+
+        if (upload.Status == UploadStatus.Succeeded)
+        {
+            var photo = await read.Photos.SingleAsync(candidate => candidate.Id == upload.PhotoId);
+            Assert.Single(await read.PhotoEmbeddings.Where(embedding => embedding.PhotoId == photo.Id).ToListAsync());
+            Assert.True(await succeedingHarness.ApiStore.ExistsAsync(ObjectBucket.Private, begun.Value.Key, default));
+            Assert.True(await succeedingHarness.ApiStore.ExistsAsync(ObjectBucket.Public, derivativeKey, default));
+        }
+        else
+        {
+            Assert.Equal(UploadStatus.Rejected, upload.Status);
+            Assert.False(await read.Photos.AnyAsync(photo => photo.Id == upload.PhotoId));
+            Assert.False(await read.PhotoEmbeddings.AnyAsync(embedding => embedding.PhotoId == upload.PhotoId));
+            Assert.False(await succeedingHarness.ApiStore.ExistsAsync(ObjectBucket.Private, begun.Value.Key, default));
+            Assert.False(await succeedingHarness.ApiStore.ExistsAsync(ObjectBucket.Public, derivativeKey, default));
+        }
+    }
+
+    private static async Task AssertProcessingArtifactsRemoved(Harness harness, string originalKey, byte[] original)
+    {
+        Assert.False(await harness.ApiStore.ExistsAsync(ObjectBucket.Private, originalKey, default));
+        var sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(original));
+        foreach (var width in UploadPolicy.Ladder)
+        {
+            foreach (var format in UploadPolicy.Formats)
+            {
+                var key = DerivativeKeys.For(sha256, new WorkerApp.RenderedDerivative(width, format, []));
+                Assert.False(await harness.ApiStore.ExistsAsync(ObjectBucket.Public, key, default), key);
+            }
+        }
     }
 
     [Fact]
@@ -275,7 +545,10 @@ public sealed class AdminUploadTests(FullStackFixture fixture)
             cacheControl: null,
             default);
 
-    private Harness Create(GalleryDbContext database)
+    private Harness Create(
+        GalleryDbContext database,
+        IEmbeddingProvider? embeddings = null,
+        WorkerApp.IObjectStore? pipelineStore = null)
     {
         var apiStore = new ApiStorage.S3ObjectStore(Options.Create(fixture.Seaweed.Options));
         var workerStore = new WorkerStorage.S3ObjectStore(Options.Create(fixture.Seaweed.WorkerOptions));
@@ -294,19 +567,95 @@ public sealed class AdminUploadTests(FullStackFixture fixture)
             new ProcessUploadHandler(
                 workerStore,
                 new UploadPipeline(
-                    workerStore,
+                    pipelineStore ?? workerStore,
                     new WorkerStorage.MagickImageProcessor(),
-                    new WorkerStorage.FileSignaturesImageFormatDetector()),
+                    new WorkerStorage.FileSignaturesImageFormatDetector(),
+                    embeddings ?? new DeterministicEmbeddingProvider(new EmbeddingOptions
+                    {
+                        Provider = EmbeddingOptions.Deterministic,
+                    })),
                 results),
             new UploadResultHandler(
                 new TestContextFactory(fixture.Postgres.CreateContext),
                 status,
-                TimeProvider.System),
+                TimeProvider.System,
+                Options.Create(new EmbeddingOptions()),
+                new ProcessingArtifactCleanup(
+                    new ProcessingArtifactCleaner(apiStore),
+                    NullLogger<ProcessingArtifactCleanup>.Instance)),
             queue,
             results,
             status,
             apiStore,
             workerStore);
+    }
+
+    private sealed class FailAfterPutsObjectStore(
+        WorkerApp.IObjectStore inner,
+        int successfulPuts) : WorkerApp.IObjectStore
+    {
+        private int _putAttempts;
+
+        public int PutAttempts => _putAttempts;
+
+        public async Task PutAsync(
+            WorkerApp.ObjectBucket bucket,
+            string key,
+            Stream content,
+            string contentType,
+            string? cacheControl,
+            CancellationToken cancellationToken)
+        {
+            var attempt = Interlocked.Increment(ref _putAttempts);
+            if (attempt > successfulPuts)
+            {
+                throw new InvalidOperationException("derivative write failed");
+            }
+
+            await inner.PutAsync(bucket, key, content, contentType, cacheControl, cancellationToken);
+        }
+
+        public Task<bool> ExistsAsync(
+            WorkerApp.ObjectBucket bucket,
+            string key,
+            CancellationToken cancellationToken) =>
+            inner.ExistsAsync(bucket, key, cancellationToken);
+
+        public Task<long> LengthAsync(
+            WorkerApp.ObjectBucket bucket,
+            string key,
+            CancellationToken cancellationToken) =>
+            inner.LengthAsync(bucket, key, cancellationToken);
+
+        public Task<Stream> GetAsync(
+            WorkerApp.ObjectBucket bucket,
+            string key,
+            CancellationToken cancellationToken) =>
+            inner.GetAsync(bucket, key, cancellationToken);
+
+        public Task DeleteAsync(
+            WorkerApp.ObjectBucket bucket,
+            string key,
+            CancellationToken cancellationToken) =>
+            inner.DeleteAsync(bucket, key, cancellationToken);
+
+        public Task<string> PresignPutAsync(
+            WorkerApp.ObjectBucket bucket,
+            string key,
+            TimeSpan lifetime,
+            CancellationToken cancellationToken) =>
+            inner.PresignPutAsync(bucket, key, lifetime, cancellationToken);
+    }
+
+    private sealed class FailingEmbeddingProvider : IEmbeddingProvider
+    {
+        public Task<EmbeddingResult> EmbedTextAsync(string query, CancellationToken cancellationToken) =>
+            throw new EmbeddingProviderException("provider unavailable");
+
+        public Task<EmbeddingResult> EmbedImageAsync(
+            ReadOnlyMemory<byte> jpegDerivative,
+            CancellationToken cancellationToken) =>
+            throw new EmbeddingProviderException("provider unavailable");
     }
 
     private sealed class TestContextFactory(Func<GalleryDbContext> create) : IDbContextFactory<GalleryDbContext>
@@ -338,7 +687,14 @@ public sealed class AdminUploadTests(FullStackFixture fixture)
         public async Task ProcessAsync(string uploadId)
         {
             Results.Published.Clear();
-            await Worker.Handle(Command(uploadId), default);
+            try
+            {
+                await Worker.Handle(Command(uploadId), default);
+            }
+            catch (Exception exception)
+            {
+                Results.Published.Add(ProcessingFailure.Reject(Command(uploadId), exception));
+            }
 
             foreach (var message in Results.Published.ToList())
             {
@@ -401,9 +757,9 @@ public sealed class AdminUploadTests(FullStackFixture fixture)
         }
     }
 
-    private static byte[] CreateJpeg(int width, int height)
+    private static byte[] CreateJpeg(int width, int height, MagickColor? color = null)
     {
-        using var image = new MagickImage(MagickColors.DarkSlateBlue, (uint)width, (uint)height);
+        using var image = new MagickImage(color ?? MagickColors.DarkSlateBlue, (uint)width, (uint)height);
         return image.ToByteArray(MagickFormat.Jpeg);
     }
 }

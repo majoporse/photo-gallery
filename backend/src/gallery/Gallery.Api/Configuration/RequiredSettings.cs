@@ -1,3 +1,5 @@
+using Gallery.Embeddings;
+
 namespace Gallery.Api.Configuration;
 
 /// <summary>
@@ -19,6 +21,18 @@ public static class RequiredSettings
         ConfigurationKeys.Cors.AllowedOrigin,
     ];
 
-    public static IReadOnlyList<string> Missing(IConfiguration configuration) =>
-        Keys.Where(key => string.IsNullOrWhiteSpace(configuration[key])).ToArray();
+    public static IReadOnlyList<string> Missing(IConfiguration configuration)
+    {
+        var missing = Keys.Where(key => string.IsNullOrWhiteSpace(configuration[key])).ToList();
+        var deterministic = string.Equals(
+            configuration[ConfigurationKeys.Embeddings.Provider],
+            EmbeddingOptions.Deterministic,
+            StringComparison.OrdinalIgnoreCase);
+        if (!deterministic && string.IsNullOrWhiteSpace(configuration[ConfigurationKeys.Embeddings.ApiKey]))
+        {
+            missing.Add(ConfigurationKeys.Embeddings.ApiKey);
+        }
+
+        return missing;
+    }
 }

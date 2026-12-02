@@ -8,4 +8,7 @@ public sealed record ProcessedPhoto(
     int Height,
     string ExifJson,
     string DominantColor,
-    IReadOnlyList<string> DerivativeKeys);
+    IReadOnlyList<string> DerivativeKeys,
+    ProcessedEmbedding Embedding);
+
+public sealed record ProcessedEmbedding(string ModelId, int Dimensions, IReadOnlyList<float> Values);

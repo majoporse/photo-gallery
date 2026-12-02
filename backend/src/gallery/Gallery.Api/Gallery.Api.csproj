@@ -22,6 +22,7 @@
     <ProjectReference Include="../Gallery.Infrastructure/Gallery.Infrastructure.csproj" />
     <ProjectReference Include="../../contracts/Gallery.Contracts/Gallery.Contracts.csproj" />
     <ProjectReference Include="../../common/Gallery.Policy/Gallery.Policy.csproj" />
+    <ProjectReference Include="../../common/Gallery.Embeddings/Gallery.Embeddings.csproj" />
   </ItemGroup>
 
 </Project>

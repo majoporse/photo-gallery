@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../common/Gallery.Policy/Gallery.Policy.csproj" />
+    <ProjectReference Include="../../common/Gallery.Embeddings/Gallery.Embeddings.csproj" />
     <ProjectReference Include="../../contracts/Gallery.Contracts/Gallery.Contracts.csproj" />
     <ProjectReference Include="../../gallery/Gallery.Domain/Gallery.Domain.csproj" />
   </ItemGroup>

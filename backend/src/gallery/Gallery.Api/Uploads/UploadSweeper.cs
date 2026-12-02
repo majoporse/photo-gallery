@@ -2,6 +2,7 @@ using Gallery.Application.Storage;
 using Gallery.Application.Uploads;
 using Gallery.Contracts.Uploads;
 using Gallery.Domain.Uploads;
+using Gallery.Infrastructure.Uploads;
 using Gallery.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,6 +88,7 @@ public sealed class UploadSweeper(
         var contexts = scope.ServiceProvider.GetRequiredService<IDbContextFactory<GalleryDbContext>>();
         var queue = scope.ServiceProvider.GetRequiredService<IUploadQueue>();
         var status = scope.ServiceProvider.GetRequiredService<IUploadStatusPublisher>();
+        var artifacts = scope.ServiceProvider.GetRequiredService<ProcessingArtifactCleanup>();
         var now = clock.GetUtcNow();
 
         await using var database = await contexts.CreateDbContextAsync(cancellationToken);
@@ -103,26 +105,38 @@ public sealed class UploadSweeper(
 
         foreach (var upload in stale)
         {
-            // RecordFailure counts this as an attempt; when none is left the
-            // upload is rejected here rather than waiting for an answer that is
-            // not coming.
-            if (upload.RecordFailure(SilenceReason, now))
+            await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+            await ProcessingArtifactCleanup.AcquireAsync(database, cancellationToken);
+            await database.Entry(upload).ReloadAsync(cancellationToken);
+            if (upload.IsTerminal)
             {
-                upload.Reject(UploadRejection.ProcessingFailed, now);
-                rejected.Add(UploadViews.From(upload));
                 continue;
             }
 
-            await queue.PublishAsync(
-                new ProcessUpload(upload.Id, upload.PhotoId, upload.ObjectKey, upload.FileName),
-                cancellationToken);
+            // RecordFailure counts this as an attempt; when none is left the
+            // upload is rejected here rather than waiting for an answer that is
+            // not coming.
+            var exhausted = upload.RecordFailure(SilenceReason, now);
+            if (exhausted)
+            {
+                upload.Reject(UploadRejection.ProcessingFailed, now);
+                await CleanupArtifacts(artifacts, upload.Id, upload.ObjectKey, database, cancellationToken);
+            }
+            else
+            {
+                await queue.PublishAsync(
+                    new ProcessUpload(upload.Id, upload.PhotoId, upload.ObjectKey, upload.FileName),
+                    cancellationToken);
+                upload.Requeue(now);
+            }
 
-            upload.Requeue(now);
-        }
-
-        if (stale.Count > 0)
-        {
             await database.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            if (exhausted)
+            {
+                rejected.Add(UploadViews.From(upload));
+            }
         }
 
         foreach (var view in rejected)
@@ -136,7 +150,7 @@ public sealed class UploadSweeper(
         await using var scope = scopes.CreateAsyncScope();
 
         var contexts = scope.ServiceProvider.GetRequiredService<IDbContextFactory<GalleryDbContext>>();
-        var store = scope.ServiceProvider.GetRequiredService<IObjectStore>();
+        var artifacts = scope.ServiceProvider.GetRequiredService<ProcessingArtifactCleanup>();
         var status = scope.ServiceProvider.GetRequiredService<IUploadStatusPublisher>();
         var now = clock.GetUtcNow();
 
@@ -150,22 +164,28 @@ public sealed class UploadSweeper(
             .Take(200)
             .ToListAsync(cancellationToken);
 
+        var expired = new List<UploadView>();
+
         foreach (var upload in abandoned)
         {
-            // Pending rows usually have no object at all; deleting a missing
-            // key is a no-op, which keeps this loop free of special cases.
-            await store.DeleteAsync(ObjectBucket.Private, upload.ObjectKey, cancellationToken);
+            await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+            await ProcessingArtifactCleanup.AcquireAsync(database, cancellationToken);
+            await database.Entry(upload).ReloadAsync(cancellationToken);
+            if (upload.IsTerminal)
+            {
+                continue;
+            }
+
+            await CleanupArtifacts(artifacts, upload.Id, upload.ObjectKey, database, cancellationToken);
             upload.Expire(now);
+            await database.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            expired.Add(UploadViews.From(upload));
         }
 
-        if (abandoned.Count > 0)
+        foreach (var view in expired)
         {
-            await database.SaveChangesAsync(cancellationToken);
-
-            foreach (var upload in abandoned)
-            {
-                await status.PublishAsync(UploadViews.From(upload), cancellationToken);
-            }
+            await status.PublishAsync(view, cancellationToken);
         }
 
         await database.Uploads
@@ -178,6 +198,14 @@ public sealed class UploadSweeper(
                 && upload.CompletedAt < now - KeepRejected)
             .ExecuteDeleteAsync(cancellationToken);
     }
+
+    private Task CleanupArtifacts(
+        ProcessingArtifactCleanup artifacts,
+        string uploadId,
+        string originalKey,
+        GalleryDbContext database,
+        CancellationToken cancellationToken) =>
+        artifacts.CleanupInTransactionAsync(database, uploadId, originalKey, originalSha256: null, cancellationToken);
 
     private const string SilenceReason = "The worker did not report back in time.";
 }

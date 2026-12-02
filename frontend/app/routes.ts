@@ -9,6 +9,7 @@ export default [
   route("collections", "routes/collections.tsx"),
   route("collections/:slug", "routes/collection.tsx"),
   route("photos/:id", "routes/photo.tsx"),
+  route("search", "routes/search.tsx"),
   route("about", "routes/about.tsx"),
   route("api-docs", "routes/api-docs.tsx"),
   route("admin", "routes/admin.tsx", [

@@ -3,6 +3,7 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using Gallery.Worker.Application.Storage;
 using Gallery.Domain.Uploads;
+using Gallery.Embeddings;
 using Gallery.Worker.Infrastructure.Storage;
 using Gallery.Policy;
 using Gallery.Worker.Application.Processing;
@@ -130,6 +131,37 @@ public sealed class StorageTests(SeaweedFixture fixture)
     }
 
     [Fact]
+    public async Task Embedding_uses_one_small_stripped_jpeg_derivative_instead_of_the_original()
+    {
+        var embeddings = new RecordingEmbeddingProvider();
+        var pipeline = CreatePipeline(embeddings);
+        var original = CreateJpeg(width: 1600, height: 1000);
+
+        var result = await Process(pipeline, original, "embedding.jpg");
+
+        Assert.True(result.Succeeded);
+        var jpeg = Assert.Single(embeddings.Images);
+        Assert.NotEqual(original, jpeg);
+        using var derivative = new MagickImage(jpeg);
+        Assert.Equal(MagickFormat.Jpeg, derivative.Format);
+        Assert.True(derivative.Width <= 320);
+        Assert.Null(derivative.GetExifProfile());
+    }
+
+    [Fact]
+    public async Task Invalid_files_never_reach_embedding_inference()
+    {
+        var embeddings = new RecordingEmbeddingProvider();
+        var pipeline = CreatePipeline(embeddings);
+        var invalid = "not an image"u8.ToArray();
+
+        var result = await Process(pipeline, invalid, "invalid.txt");
+
+        Assert.Equal(UploadRejection.UnsupportedFormat, result.Rejection);
+        Assert.Empty(embeddings.Images);
+    }
+
+    [Fact]
     public async Task A_tiny_image_is_rejected()
     {
         var pipeline = CreatePipeline();
@@ -171,7 +203,29 @@ public sealed class StorageTests(SeaweedFixture fixture)
         Assert.StartsWith($"{DerivativeKeys.Prefix}/", key, StringComparison.Ordinal);
     }
 
-    private UploadPipeline CreatePipeline() => new(CreateStore(), new MagickImageProcessor(), new FileSignaturesImageFormatDetector());
+    private UploadPipeline CreatePipeline(IEmbeddingProvider? embeddings = null) => new(
+        CreateStore(),
+        new MagickImageProcessor(),
+        new FileSignaturesImageFormatDetector(),
+        embeddings ?? new DeterministicEmbeddingProvider(new EmbeddingOptions { Provider = EmbeddingOptions.Deterministic }));
+
+    private sealed class RecordingEmbeddingProvider : IEmbeddingProvider
+    {
+        public List<byte[]> Images { get; } = [];
+
+        public Task<EmbeddingResult> EmbedTextAsync(string query, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Upload processing must not embed text.");
+
+        public Task<EmbeddingResult> EmbedImageAsync(
+            ReadOnlyMemory<byte> jpegDerivative,
+            CancellationToken cancellationToken)
+        {
+            Images.Add(jpegDerivative.ToArray());
+            var values = new float[1536];
+            values[0] = 1;
+            return Task.FromResult(new EmbeddingResult("gemini-embedding-2", 1536, values));
+        }
+    }
 
     private S3ObjectStore CreateStore() => new(Options.Create(fixture.WorkerOptions));
 

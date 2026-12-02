@@ -19,6 +19,7 @@
     <ProjectReference Include="../Gallery.Worker.Application/Gallery.Worker.Application.csproj" />
     <ProjectReference Include="../Gallery.Worker.Infrastructure/Gallery.Worker.Infrastructure.csproj" />
     <ProjectReference Include="../../contracts/Gallery.Contracts/Gallery.Contracts.csproj" />
+    <ProjectReference Include="../../common/Gallery.Embeddings/Gallery.Embeddings.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Gallery.Application.Gallery;
+using Gallery.Embeddings;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,11 +59,14 @@ public sealed class GalleryEndpointTests(WebApplicationFactory<Program> factory)
 
     private WebApplicationFactory<Program> WithFakeQueries() =>
         factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting($"{EmbeddingOptions.SectionName}:Provider", EmbeddingOptions.Deterministic);
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<IPublicGalleryQueries>();
                 services.AddSingleton<IPublicGalleryQueries, EmptyGalleryQueries>();
-            }));
+            });
+        });
 
     private sealed record ValidationProblem(Dictionary<string, string[]> Errors);
 
@@ -89,5 +93,18 @@ public sealed class GalleryEndpointTests(WebApplicationFactory<Program> factory)
             int count,
             CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<PhotoSummary>>([]);
+
+        public Task<IReadOnlyList<PhotoSummary>> SearchAsync(
+            string modelId,
+            IReadOnlyList<float> vector,
+            int limit,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<PhotoSummary>>([]);
+
+        public Task<IReadOnlyList<PhotoSummary>?> GetSimilarAsync(
+            string id,
+            int limit,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<PhotoSummary>?>([]);
     }
 }

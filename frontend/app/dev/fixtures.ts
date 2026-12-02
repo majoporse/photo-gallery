@@ -292,6 +292,18 @@ export function fixtureCollectionPhotos(
   };
 }
 
+export function fixtureSearchPhotos(query: string): PhotoSummary[] {
+  return query.trim() ? photos : [];
+}
+
+export function fixtureSimilarPhotos(id: string): PhotoSummary[] {
+  if (!photoById.has(id)) {
+    return [];
+  }
+
+  return photos.filter((item) => item.id !== id);
+}
+
 export function fixturePhotoDetail(id: string): PhotoDetail | undefined {
   return details.get(id);
 }

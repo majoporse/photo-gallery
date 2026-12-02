@@ -6,13 +6,14 @@ import { cn } from "~/lib/utils";
 const links = [
   { to: "/", label: "Home", end: true },
   { to: "/collections", label: "Collections", end: false },
+  { to: "/search", label: "Search", end: false },
   { to: "/about", label: "About", end: false },
 ];
 
 export function SiteHeader() {
   return (
     <header className="border-b border-rule bg-bg" data-site-header>
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:gap-4 sm:px-5 sm:py-4">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-5 sm:py-4">
         <NavLink
           to="/"
           className="font-heading text-lg tracking-tight sm:text-xl"
@@ -21,7 +22,7 @@ export function SiteHeader() {
         </NavLink>
 
         <nav aria-label="Main">
-          <ul className="flex items-center gap-3 sm:gap-5">
+          <ul className="flex items-center gap-2 sm:gap-5">
             {links.map((link) => (
               <li key={link.to}>
                 <NavLink
@@ -29,7 +30,7 @@ export function SiteHeader() {
                   end={link.end}
                   className={({ isActive }) =>
                     cn(
-                      "border-b pb-0.5 text-sm tracking-wide",
+                      "border-b pb-0.5 text-xs tracking-wide sm:text-sm",
                       isActive
                         ? "border-accent text-fg"
                         : "border-transparent text-muted-foreground hover:text-fg",

@@ -22,6 +22,12 @@ fails here.
 {{- if or (eq .Values.secrets.app.admin.passwordHash "__required__") (empty .Values.secrets.app.admin.passwordHash) -}}
 {{- $missing = append $missing "secrets.app.admin.passwordHash" -}}
 {{- end -}}
+{{- if and (eq .Values.config.embeddings.provider "Gemini") (or (eq .Values.secrets.app.embeddings.apiKey "__required__") (empty .Values.secrets.app.embeddings.apiKey)) -}}
+{{- $missing = append $missing "secrets.app.embeddings.apiKey" -}}
+{{- end -}}
+{{- if eq .Values.config.embeddings.provider "Deterministic" -}}
+{{- fail "config.embeddings.provider=Deterministic is only valid for automated Development/Test environments; this chart runs Production" -}}
+{{- end -}}
 {{- if and .Values.platform.certManager.issuer.create (empty .Values.platform.certManager.issuer.email) -}}
 {{- $missing = append $missing "platform.certManager.issuer.email (with issuer.create=true)" -}}
 {{- end -}}

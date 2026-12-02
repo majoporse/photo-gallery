@@ -57,9 +57,18 @@ never reconciles; it does not fail cleanly in `helm template`.
 
 ## Install
 
+> **The embedding release requires a fresh database.** The previous EF migration
+> chain was replaced by one complete schema, not an upgrade migration. Existing
+> Gallery databases are unsupported upgrade targets: there is no backfill,
+> data-preserving migration or re-embedding command. Before upgrading an existing
+> CNPG installation, stop application workloads and follow the coordinated
+> Cluster-then-PVC destructive recreation in `docs/deploy/runbook.md`. Do not run
+> `helm upgrade` against the old database and assume it will migrate.
+
 The chart ships no `values.yaml`: it holds hosts and secrets, so it is
-git-ignored per deployment. Copy the example and edit the `__required__`
-placeholders, or pass the same values with `--set`:
+git-ignored per deployment. Copy the example and edit every `__required__`
+placeholder, including the paid Gemini Developer API key, or pass the same
+values with `--set`:
 
 ```bash
 cp deploy/photo-gallery/values.example.yaml deploy/photo-gallery/values.yaml
@@ -71,6 +80,7 @@ The equivalent `--set` form:
 
 ```bash
 helm upgrade --install gallery deploy/photo-gallery \
+  -f deploy/photo-gallery/values.example.yaml \
   --namespace photo-gallery --create-namespace \
   --set image.api.repository="$REGISTRY/gallery/api" \
   --set image.web.repository="$REGISTRY/gallery/web" \
@@ -82,6 +92,7 @@ helm upgrade --install gallery deploy/photo-gallery \
   --set-string secrets.registry.password="$REGISTRY_PASSWORD" \
   --set-string secrets.postgres.password="$POSTGRES_PASSWORD" \
   --set-string secrets.app.admin.passwordHash="$(dotnet run --no-launch-profile -v q --project backend/src/gallery/Gallery.Api -- hash-password 'the-admin-password')" \
+  --set-string secrets.app.embeddings.apiKey="$GEMINI_API_KEY" \
   --wait --timeout 15m
 ```
 
@@ -89,9 +100,23 @@ The chart creates `photo-gallery-registry` from `secrets.registry`; the registry
 host is derived from `image.api.repository`. If the registry is public, leave
 both registry values empty and the chart creates no pull secret.
 
-`secrets.app.admin.passwordHash` is the one value the chart cannot generate:
+`secrets.app.admin.passwordHash` is one value the chart cannot generate:
 hashing needs the API's PBKDF2/Argon2 helper. The hash is safe to pass with
-`--set`; the password itself never reaches the chart.
+`--set`; the password itself never reaches the chart. The paid
+`secrets.app.embeddings.apiKey` is also operator-supplied. It is referenced by the
+API, worker and migrate Job only, never by web or notifier.
+
+Real local development and production default to `Gemini`; real inference needs
+the key. The API sends only visitor query text, and the worker sends exactly one
+small metadata-stripped JPEG Derivative per Photo—never the Original or its EXIF.
+Verify current model availability, paid pricing, quotas/rate limits and
+data-use/retention terms with Google before deployment. Paid terms reviewed at
+design time differed from free-tier terms; do not assume they are interchangeable.
+Provider availability is deliberately not an outbound readiness check.
+
+`Deterministic` exists only for automated Development/Test Compose runs. This
+chart runs Production and rejects it during install/upgrade validation; it is
+never a silent fallback.
 
 ## Required values
 
@@ -106,6 +131,7 @@ be checked without deployment values.
 | `ingress.siteHost` | Public site hostname, e.g. `gallery.example.com`. |
 | `ingress.apiHost` | Public API hostname, e.g. `api.gallery.example.com`. |
 | `secrets.app.admin.passwordHash` | PBKDF2 or Argon2 hash of the admin password. |
+| `secrets.app.embeddings.apiKey` | Paid Gemini Developer API key, required with the production `Gemini` provider. |
 | `secrets.postgres.password` | Postgres owner password; bootstraps CNPG and composes the DSN. |
 
 Conditional requirements:
@@ -121,9 +147,9 @@ Conditional requirements:
 ## What it creates
 
 - `Deployment`/`Service` for the API, web, worker and notifier.
-- `ConfigMap` with the API's non-secret configuration.
+- `ConfigMap` with non-secret API/worker/migrate configuration, including explicit embedding and search limits. The notifier receives only its own listener, auth and CORS keys.
 - `Secret` `photo-gallery-registry` when registry credentials are set.
-- `Secret` `gallery-secrets` (DSN, admin user/hash, signing key),
+- `Secret` `gallery-secrets` (DSN, admin user/hash, signing key, Gemini API key),
   `pg-bootstrap` (Postgres owner), and optionally `gallery-s3` (storage keys).
 - CloudNativePG `Cluster` `pg` (one instance, 20 Gi by default).
 - SeaweedFS `Seaweed` `seaweed`, plus the two `Bucket` CRs (names from
@@ -148,8 +174,9 @@ in the same block.
 | `secrets.registry.secretName` | `photo-gallery-registry` | Image pull Secret. |
 | `secrets.registry.username` | `""` | Registry user. Set with `.password` to create the Secret. |
 | `secrets.registry.password` | `""` | Registry password. |
-| `secrets.app.secretName` | `gallery-secrets` | App Secret: DSN, admin login, signing key. |
+| `secrets.app.secretName` | `gallery-secrets` | App Secret: DSN, admin login, signing key, Gemini key. |
 | `secrets.app.signingKey` | `""` | HS256 key, 32+ characters. Generated when empty. |
+| `secrets.app.embeddings.apiKey` | `__required__` | Paid Gemini key, injected only into API/worker/migrate. |
 | `secrets.app.admin.username` | `admin` | Admin login. |
 | `secrets.app.admin.passwordHash` | `__required__` | PBKDF2/Argon2 hash; see the install command. |
 | `secrets.postgres.secretName` | `pg-bootstrap` | CNPG initdb Secret. |
@@ -180,6 +207,29 @@ value equal to the existing password, or pin
 `platform.postgres.connectionString` to the existing DSN.
 
 ## Values
+
+### Search and hosted embeddings
+
+| Value | Default | Description |
+| --- | --- | --- |
+| `config.embeddings.provider` | `Gemini` | Real hosted provider. Chart validation rejects `Deterministic` in Production. |
+| `config.embeddings.model` | `gemini-embedding-2` | Model id stored with each vector and used to isolate text results. |
+| `config.embeddings.baseEndpoint` | `https://generativelanguage.googleapis.com` | Gemini Developer API origin. |
+| `config.embeddings.dimensions` | `1536` | Schema-fixed output size; the database column is `vector(1536)`. |
+| `config.embeddings.timeoutSeconds` | `20` | Maximum provider execution/wait time per operation. |
+| `config.embeddings.maxConcurrency` | `2` | Outbound inference concurrency per host process. |
+| `config.search.maxQueryLength` | `200` | Maximum trimmed anonymous query length. |
+| `config.search.permitLimit` | `30` | Anonymous text-search requests allowed per IP per window. |
+| `config.search.windowSeconds` | `60` | Fixed rate-limit window. |
+
+Text search uses an exact pgvector cosine-distance scan over at most the intended
+20k-Photo archive and no ANN index. Vectors from another model are not mixed into
+text results; Similar stays within the source vector's model. A model/provider
+change is not a reindex and may make old Photos invisible to text search. There
+is no backfill, cross-model fallback or re-embedding workflow. Dimensions are
+schema-fixed at 1536; a different vector size needs a fresh schema and index.
+Provider retirement can likewise require a fresh index or a future migration
+feature. See ADR 0011.
 
 ### Images
 
@@ -222,6 +272,7 @@ exits non-zero rather than hanging.
 | Value | Default | Description |
 | --- | --- | --- |
 | `platform.postgres.enabled` | `true` | Create the CNPG `Cluster`. |
+| `platform.postgres.image` | `ghcr.io/cloudnative-pg/postgresql:18.7-202611300810-standard-trixie` | Official PostgreSQL 18.7 standard operand; verified SBOM contains pgvector 0.8.7. |
 | `platform.postgres.storage` | `20Gi` | Instance volume size. |
 | `platform.postgres.connectionString` | `""` | Overrides the composed DSN; required when `enabled=false`. |
 | `platform.seaweedfs.enabled` | `true` | Create the `Seaweed`, buckets, IAM and image ingress. |
@@ -243,7 +294,16 @@ volume server, eight volume slots, persistence for master/filer and
 `volumeServerDiskCount: 1`. The
 Postgres cluster is one instance. Both use the cluster's default StorageClass;
 the per-platform `storageClassName` knobs were removed because they are
-cluster-specific.
+cluster-specific. The pinned CNPG standard image's amd64 SBOM contains
+`postgresql-18-pgvector 0.8.7-2.pgdg13+1`, matching Compose's
+`pgvector/pgvector:0.8.7-pg18-trixie`. CNPG runs idempotent
+`CREATE EXTENSION IF NOT EXISTS vector` in the application database with
+`postInitApplicationSQL`; the fresh EF migration also enables it. Bootstrap SQL
+runs only during fresh cluster initialization—it does not make an old database a
+supported upgrade target. With `platform.postgres.enabled=false`, the external
+server must be PostgreSQL 18 with pgvector 0.8.7+ installed, and the migration
+role must be allowed to run `CREATE EXTENSION`; the chart cannot install
+extension binaries into an external server.
 
 ### Ingress and TLS
 
@@ -260,8 +320,10 @@ global body limit, exempt that host or raise the limit there.
 ## Adopting an install made by the old split manifests
 
 The chart defaults the Secret names to the old ones, so an existing install can
-be moved into it. Keep the `secrets.*.secretName` values at their defaults and
-add Helm ownership metadata first:
+be moved into it. Adoption does not preserve the database across the embedding
+schema replacement: after adoption, complete the mandatory CNPG Cluster/PVC
+recreation in the runbook before migrating. Keep the `secrets.*.secretName`
+values at their defaults and add Helm ownership metadata first:
 
 ```bash
 NS=photo-gallery REL=gallery
@@ -324,20 +386,23 @@ on port 3000. The route must be unauthenticated, answer from the Node process
 itself, and must not call the API, Postgres, or SeaweedFS. Both probes use it.
 
 The API's readiness endpoint (`/api/v1/health/ready`) and the notifier's check
-only that required configuration is present. The notifier's liveness stays green
-without it on purpose, so a misconfigured notifier shows as `0/1 Ready`, not as a
-restart loop.
+only that required configuration is present. They make no outbound Gemini call:
+a paid-provider outage must not make otherwise usable Gallery pages unready. The
+notifier's liveness stays green without it on purpose, so a misconfigured
+notifier shows as `0/1 Ready`, not as a restart loop.
 
 ## Verifying
 
 ```bash
 helm lint deploy/photo-gallery
 helm template test deploy/photo-gallery \
+  -f deploy/photo-gallery/values.example.yaml \
   --set-string image.api.tag=test --set-string image.web.tag=test \
   --set ingress.siteHost=gallery.example.com \
   --set ingress.apiHost=api.example.com \
   --set-string secrets.postgres.password=the-db-password \
   --set-string secrets.app.admin.passwordHash='<hash>' \
+  --set-string secrets.app.embeddings.apiKey=test-only-dummy-key \
   | grep -E '^kind:'
 ```
 
@@ -350,6 +415,8 @@ Omitting any required value fails with `required values not set: ...`.
 - **Signing key**: set `secrets.app.signingKey` and roll the API and notifier.
   Rotating it logs every admin out.
 - **Admin hash**: set `secrets.app.admin.passwordHash` and roll the API.
+- **Gemini API key**: update `secrets.app.embeddings.apiKey` and roll the API and
+  worker; the next migrate Job also receives it. Web and notifier never receive it.
 - **S3 keys**: with `secrets.storage.*` set the chart owns `gallery-s3` and the
   operator adopts it; with them empty the operator generates and rotates the
   pair. Roll the API and worker after a manual key change.

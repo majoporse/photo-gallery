@@ -4,12 +4,16 @@ import type { PhotoDetail } from "~/api/generated/model";
 import {
   getGetPhotoQueryKey,
   getGetPhotoQueryOptions,
+  getGetSimilarPhotosQueryOptions,
+  getGetSimilarPhotosQueryKey,
   useGetPhoto,
+  useGetSimilarPhotos,
 } from "~/api/generated/gallery";
+import { PhotoCard } from "~/components/photo-card";
 import { PhotoMedia } from "~/components/photo-media";
 import { RouteError } from "~/components/route-error";
 import { site } from "~/content/site";
-import { fixturePhotoDetail } from "~/dev/fixtures";
+import { fixturePhotoDetail, fixtureSimilarPhotos } from "~/dev/fixtures";
 import { fixturesEnabled, getImageBaseUrl, getSiteUrl } from "~/lib/env.server";
 import { exifEntries } from "~/lib/exif";
 import { rethrowAs404 } from "~/lib/http.server";
@@ -95,7 +99,7 @@ export async function loader({ params }: Route.LoaderArgs) {
   const queryClient = publicQueryClient();
   const imageBaseUrl = getImageBaseUrl();
 
-  const finish = (detail: PhotoDetail) => {
+  const finish = (detail: PhotoDetail, similarUnavailable = false) => {
     const width = preferredWidth(detail.photo.availableWidths);
     const pageUrl = `${getSiteUrl()}/photos/${detail.photo.id}`;
     const ogImage = width
@@ -146,6 +150,7 @@ export async function loader({ params }: Route.LoaderArgs) {
         : null,
       pageUrl,
       jsonLd,
+      similarUnavailable,
     };
   };
 
@@ -156,30 +161,56 @@ export async function loader({ params }: Route.LoaderArgs) {
     }
 
     queryClient.setQueryData(getGetPhotoQueryKey(id), detail);
+    queryClient.setQueryData(
+      getGetSimilarPhotosQueryKey(id),
+      fixtureSimilarPhotos(id),
+    );
     return finish(detail);
   }
 
   try {
     const detail = await queryClient.fetchQuery(getGetPhotoQueryOptions(id));
-    return finish(detail);
+    let similarUnavailable = false;
+    try {
+      await queryClient.fetchQuery(
+        getGetSimilarPhotosQueryOptions(id, undefined, {
+          query: { retry: false },
+        }),
+      );
+    } catch {
+      similarUnavailable = true;
+    }
+
+    return finish(detail, similarUnavailable);
   } catch (error) {
     rethrowAs404(error);
   }
 }
 
 export default function Photo() {
-  const { dehydratedState, photo } = useLoaderData<typeof loader>();
+  const { dehydratedState, photo, similarUnavailable } = useLoaderData<
+    typeof loader
+  >();
 
   return (
     <HydrationBoundary state={dehydratedState}>
-      <PhotoContent id={photo.id} />
+      <PhotoContent id={photo.id} similarUnavailable={similarUnavailable} />
     </HydrationBoundary>
   );
 }
 
-function PhotoContent({ id }: { id: string }) {
+function PhotoContent({
+  id,
+  similarUnavailable,
+}: {
+  id: string;
+  similarUnavailable: boolean;
+}) {
   const { imageBaseUrl } = useRootData();
   const { data } = useGetPhoto(id);
+  const similar = useGetSimilarPhotos(id, undefined, {
+    query: { enabled: Boolean(data) && !similarUnavailable, retry: false },
+  });
 
   if (!data) {
     return (
@@ -195,6 +226,7 @@ function PhotoContent({ id }: { id: string }) {
   const heading = photoHeading(titleText, caption, collectionName);
   const showCaption = Boolean(captionText && titleText);
   const entries = exifEntries(exif);
+  const similarPhotos = similar.data?.filter((item) => item.id !== id);
 
   return (
     <article className="mx-auto max-w-5xl px-5 py-12">
@@ -266,6 +298,24 @@ function PhotoContent({ id }: { id: string }) {
           </p>
         )}
       </section>
+
+      {!similar.isError && similarPhotos && similarPhotos.length > 0 ? (
+        <section aria-labelledby="more-like-this" className="mt-12">
+          <h2
+            id="more-like-this"
+            className="font-heading text-2xl tracking-tight"
+          >
+            More like this
+          </h2>
+          <ul className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-3">
+            {similarPhotos.map((item) => (
+              <li key={item.id}>
+                <PhotoCard photo={item} naturalAspect />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <nav
         aria-label="Photograph navigation"

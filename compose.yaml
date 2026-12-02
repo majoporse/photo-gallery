@@ -1,5 +1,14 @@
 name: photo-gallery
 
+x-embeddings: &embeddings
+  Embeddings__Provider: ${EMBEDDINGS_PROVIDER:-Gemini}
+  Embeddings__Model: gemini-embedding-2
+  Embeddings__BaseEndpoint: https://generativelanguage.googleapis.com
+  Embeddings__Dimensions: "1536"
+  Embeddings__TimeoutSeconds: "20"
+  Embeddings__MaxConcurrency: "2"
+  Embeddings__ApiKey: ${GEMINI_API_KEY:-}
+
 # Local development. Production is one Helm chart (deploy/photo-gallery).
 #   cp .env.example .env
 #   docker compose up --build
@@ -8,7 +17,7 @@ name: photo-gallery
 
 services:
   postgres:
-    image: postgres:18
+    image: pgvector/pgvector:0.8.7-pg18-trixie
     environment:
       POSTGRES_DB: gallery
       POSTGRES_USER: gallery
@@ -69,11 +78,15 @@ services:
       context: ./backend
     command: ["migrate"]
     environment:
+      <<: *embeddings
+      # Deterministic automated runs opt into Development explicitly; the fake
+      # is invalid in the Production default used by real local migration runs.
+      ASPNETCORE_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-Production}
       ConnectionStrings__Gallery: Host=postgres;Port=5432;Database=gallery;Username=gallery;Password=${POSTGRES_PASSWORD:-gallery}
       Storage__Endpoint: http://seaweedfs:8333
       Storage__AccessKey: ${STORAGE_ACCESS_KEY:-dev-access-key}
       Storage__SecretKey: ${STORAGE_SECRET_KEY:-dev-secret-key}
-      Seed__Enabled: "true"
+      Seed__Enabled: ${SEED_ENABLED:-true}
     depends_on:
       postgres:
         condition: service_healthy
@@ -85,6 +98,7 @@ services:
     build:
       context: ./backend
     environment:
+      <<: *embeddings
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Gallery: Host=postgres;Port=5432;Database=gallery;Username=gallery;Password=${POSTGRES_PASSWORD:-gallery}
       Storage__Endpoint: http://seaweedfs:8333
@@ -102,6 +116,9 @@ services:
       Auth__LoginPermitLimit: "50"
       Auth__CookieSecure: "false"
       Cors__AllowedOrigin: ${PUBLIC_SITE_URL:-http://localhost:3000}
+      Search__MaxQueryLength: "200"
+      Search__PermitLimit: "30"
+      Search__WindowSeconds: "60"
     depends_on:
       postgres:
         condition: service_healthy
@@ -151,6 +168,10 @@ services:
     # The image entry point is the API, so the worker replaces it outright.
     entrypoint: ["dotnet", "/worker/Gallery.Worker.dll"]
     environment:
+      <<: *embeddings
+      # Set DOTNET_ENVIRONMENT=Development together with the deterministic fake
+      # for automated tests. Real local processing keeps the Production default.
+      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-Production}
       ConnectionStrings__Gallery: Host=postgres;Port=5432;Database=gallery;Username=gallery;Password=${POSTGRES_PASSWORD:-gallery}
       Storage__Endpoint: http://seaweedfs:8333
       Storage__AccessKey: ${STORAGE_ACCESS_KEY:-dev-access-key}

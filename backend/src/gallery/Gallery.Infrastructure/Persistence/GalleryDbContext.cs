@@ -10,7 +10,11 @@ public sealed class GalleryDbContext(DbContextOptions<GalleryDbContext> options)
     public DbSet<Collection> Collections => Set<Collection>();
     public DbSet<Photo> Photos => Set<Photo>();
     public DbSet<Upload> Uploads => Set<Upload>();
+    public DbSet<PhotoEmbedding> PhotoEmbeddings => Set<PhotoEmbedding>();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasPostgresExtension("vector");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(GalleryDbContext).Assembly);
+    }
 }

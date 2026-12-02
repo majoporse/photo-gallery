@@ -86,7 +86,7 @@ podAntiAffinity: preferred
 
 # Everything secret in one place. The name and the value of each Secret are in
 # the same block. The signing key is generated once and read back on upgrade;
-# the Postgres password and admin hash are supplied.
+# the Postgres password, admin hash and Gemini API key are supplied.
 secrets:
   # The chart creates the imagePullSecret when both values are set. The registry
   # host is derived from image.api.repository. Leave both empty for a public
@@ -107,6 +107,9 @@ secrets:
       # The one value the chart cannot generate: hashing needs the API's
       # PBKDF2/Argon2 helper. See README.md for the one-liner.
       passwordHash: "__required__"
+    embeddings:
+      # Paid Gemini Developer API key. Never sent to web or notifier.
+      apiKey: "__required__"
 
   # The CNPG initdb owner and database.
   postgres:
@@ -134,6 +137,8 @@ secrets:
 platform:
   postgres:
     enabled: true
+    # Official CNPG image; its SBOM includes pgvector 0.8.7.
+    image: ghcr.io/cloudnative-pg/postgresql:18.7-202611300810-standard-trixie
     storage: 20Gi
     # Use this instead of the composed DSN when adopting an existing database
     # or pointing at one outside the cluster. Required when enabled=false.
@@ -169,6 +174,21 @@ config:
   # paths. Change together, not independently.
   storagePublicBucket: photos
   storagePrivateBucket: originals
+  embeddings:
+    # Production accepts only Gemini. Deterministic is for Compose-based
+    # automated Development/Test runs and is rejected by chart validation.
+    provider: Gemini
+    model: gemini-embedding-2
+    baseEndpoint: https://generativelanguage.googleapis.com
+    # Fixed by the PhotoEmbeddings vector(1536) schema; changing model space
+    # requires a fresh index/re-embedding strategy, not a configuration rollout.
+    dimensions: 1536
+    timeoutSeconds: 20
+    maxConcurrency: 2
+  search:
+    maxQueryLength: 200
+    permitLimit: 30
+    windowSeconds: 60
 
 ingress:
   # Hostnames must be DNS names; __required__ is rejected at install time.

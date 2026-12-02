@@ -12,6 +12,19 @@ public static class UploadPolicy
     public static readonly IReadOnlyList<DerivativeFormat> Formats =
         [DerivativeFormat.Avif, DerivativeFormat.Webp, DerivativeFormat.Jpeg];
 
+    public const string DerivativePrefix = "derivatives";
+
+    public static string DerivativeKey(string sha256, int width, DerivativeFormat format)
+    {
+        var extension = format switch
+        {
+            DerivativeFormat.Avif => "avif",
+            DerivativeFormat.Webp => "webp",
+            _ => "jpg",
+        };
+        return $"{DerivativePrefix}/{sha256}/{width}w.{extension}";
+    }
+
     public const long MaxBytes = 50L * 1024 * 1024;
     public const int MinLongEdge = 640;
 

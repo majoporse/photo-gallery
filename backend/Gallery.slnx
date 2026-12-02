@@ -18,6 +18,7 @@
   </Folder>
   <Folder Name="/common/">
     <Project Path="src/common/Gallery.Policy/Gallery.Policy.csproj" />
+    <Project Path="src/common/Gallery.Embeddings/Gallery.Embeddings.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Gallery.Api.Tests/Gallery.Api.Tests.csproj" />

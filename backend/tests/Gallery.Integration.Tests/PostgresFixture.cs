@@ -9,7 +9,9 @@ namespace Gallery.Integration.Tests;
 /// </summary>
 public sealed class PostgresFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:18").Build();
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("pgvector/pgvector:0.8.7-pg18-trixie").Build();
+
+    public string ConnectionString => _container.GetConnectionString();
 
     public async Task InitializeAsync()
     {
@@ -23,6 +25,6 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public GalleryDbContext CreateContext() =>
         new(new DbContextOptionsBuilder<GalleryDbContext>()
-            .UseNpgsql(_container.GetConnectionString())
+            .UseNpgsql(_container.GetConnectionString(), options => options.UseVector())
             .Options);
 }

@@ -1,3 +1,4 @@
+using Gallery.Embeddings;
 using Gallery.Infrastructure.Storage;
 
 namespace Gallery.Api.Configuration;
@@ -34,6 +35,13 @@ public static class ConfigurationKeys
         public const string Audience = $"{Section}:{nameof(AuthOptions.Audience)}";
         public const string CookieSecure = $"{Section}:{nameof(AuthOptions.CookieSecure)}";
         public const string LoginPermitLimit = $"{Section}:{nameof(AuthOptions.LoginPermitLimit)}";
+    }
+
+    public static class Embeddings
+    {
+        public const string Section = EmbeddingOptions.SectionName;
+        public const string Provider = $"{Section}:{nameof(EmbeddingOptions.Provider)}";
+        public const string ApiKey = $"{Section}:{nameof(EmbeddingOptions.ApiKey)}";
     }
 
     public static class Cors

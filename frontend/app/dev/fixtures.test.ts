@@ -6,6 +6,8 @@ import {
   fixtureCollections,
   fixtureHome,
   fixturePhotoDetail,
+  fixtureSearchPhotos,
+  fixtureSimilarPhotos,
 } from "./fixtures";
 
 const CANONICAL_WIDTHS = new Set([320, 640, 1280, 2048]);
@@ -70,5 +72,31 @@ describe("fixtures", () => {
     expect(first?.pageSize).toBe(24);
     expect(first?.items.length).toBe(4);
     expect(second?.items).toEqual([]);
+  });
+
+  it("keeps Unicode searches deterministic across the whole archive", () => {
+    const query = "  Modré more 🌊  ";
+    const archiveSize = fixtureCollections.items.reduce(
+      (total, collection) => total + Number(collection.photoCount),
+      0,
+    );
+
+    expect(fixtureSearchPhotos(query)).toHaveLength(archiveSize);
+    expect(fixtureSearchPhotos(query)).toEqual(fixtureSearchPhotos(query));
+    expect(fixtureSearchPhotos("unrelated query")).toHaveLength(archiveSize);
+    expect(fixtureSearchPhotos("   ")).toEqual([]);
+  });
+
+  it("returns deterministic similar photos without their source", () => {
+    const similar = fixtureSimilarPhotos(FIXTURE_PHOTO_ID);
+    const archiveSize = fixtureCollections.items.reduce(
+      (total, collection) => total + Number(collection.photoCount),
+      0,
+    );
+
+    expect(similar).toHaveLength(archiveSize - 1);
+    expect(similar).toEqual(fixtureSimilarPhotos(FIXTURE_PHOTO_ID));
+    expect(similar.some((photo) => photo.id === FIXTURE_PHOTO_ID)).toBe(false);
+    expect(fixtureSimilarPhotos("no-such-photo")).toEqual([]);
   });
 });

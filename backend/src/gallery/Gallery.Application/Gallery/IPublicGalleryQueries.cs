@@ -18,4 +18,16 @@ public interface IPublicGalleryQueries
     /// the loader runs on the server and its result is what the client hydrates.
     /// </summary>
     Task<IReadOnlyList<PhotoSummary>> GetIntroAsync(int count, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<PhotoSummary>> SearchAsync(
+        string modelId,
+        IReadOnlyList<float> vector,
+        int limit,
+        CancellationToken cancellationToken);
+
+    /// <summary>Null when the source Photo is unknown or soft-deleted; empty when it has no embedding.</summary>
+    Task<IReadOnlyList<PhotoSummary>?> GetSimilarAsync(
+        string id,
+        int limit,
+        CancellationToken cancellationToken);
 }

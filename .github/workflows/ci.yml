@@ -48,6 +48,8 @@ jobs:
 
       # Testcontainers starts Postgres and SeaweedFS; the runner has Docker.
       - run: dotnet test Gallery.slnx -c Release --no-build --logger "console;verbosity=normal"
+        env:
+          EMBEDDINGS_PROVIDER: Deterministic
 
       # The build regenerates contracts/openapi.json. If the committed copy
       # differs, the frontend's generated client is describing last week's API.
@@ -103,6 +105,10 @@ jobs:
       - name: Start the stack
         run: |
           cp .env.example .env
+          printf '%s\n' \
+            EMBEDDINGS_PROVIDER=Deterministic \
+            DOTNET_ENVIRONMENT=Development \
+            SEED_ENABLED=false >> .env
           docker compose up -d --build
           timeout 300 bash -c 'until curl -fsS localhost:3000/healthz >/dev/null \
             && curl -fsS localhost:8080/api/v1/health/ready >/dev/null \
@@ -206,10 +212,13 @@ jobs:
 
       # The chart creates the app, pull, bootstrap and storage Secrets, the
       # Postgres cluster, SeaweedFS, its buckets/IAM and the issuer. The migrate
-      # hook applies migrations.
+      # hook applies migrations. The first embeddings deployment additionally
+      # requires the operator's destructive fresh-CNPG/PVC runbook; CI never
+      # performs that recreation implicitly.
       - name: Helm upgrade
         run: |
           helm upgrade --install gallery deploy/photo-gallery \
+            -f deploy/photo-gallery/values.example.yaml \
             --namespace "$NAMESPACE" --create-namespace \
             --set ingress.siteHost="$SITE_HOST" \
             --set ingress.apiHost="$API_HOST" \
@@ -223,6 +232,7 @@ jobs:
             --set-string secrets.postgres.password="$POSTGRES_PASSWORD" \
             --set secrets.app.admin.username="$ADMIN_USERNAME" \
             --set-string secrets.app.admin.passwordHash="$ADMIN_PASSWORD_HASH" \
+            --set-string secrets.app.embeddings.apiKey="$GEMINI_API_KEY" \
             --wait --timeout 15m
         env:
           SITE_HOST: ${{ secrets.SITE_HOST }}
@@ -233,6 +243,7 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME }}
           ADMIN_PASSWORD_HASH: ${{ secrets.ADMIN_PASSWORD_HASH }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
 # Required repository secrets:
 #   KUBECONFIG_B64        base64 of a kubeconfig with deploy rights
@@ -242,6 +253,7 @@ jobs:
 #   POSTGRES_PASSWORD     the Postgres owner password (must match an existing cluster)
 #   ADMIN_USERNAME
 #   ADMIN_PASSWORD_HASH   `dotnet run --no-launch-profile -v q --project backend/src/gallery/Gallery.Api -- hash-password '...'`
+#   GEMINI_API_KEY        paid Gemini Developer API key used by API/worker/migrate
 #   SITE_HOST / API_HOST / IMAGE_HOST
 #
 # Operators (cert-manager, CloudNativePG, SeaweedFS) are installed outside this

@@ -1,4 +1,5 @@
 using Gallery.Contracts.Uploads;
+using Gallery.Worker.Application.Processing;
 using Wolverine;
 using Wolverine.ErrorHandling;
 using Wolverine.Postgresql;
@@ -35,8 +36,7 @@ public static class UploadTransport
             .RetryWithCooldown(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15))
             .Then
             .CompensatingAction<ProcessUpload>(
-                (message, exception, bus) => bus.PublishAsync(
-                    new UploadRejected(message.UploadId, RejectionReason.ProcessingFailed, exception.Message)),
+                (message, exception, bus) => bus.PublishAsync(ProcessingFailure.Reject(message, exception)),
                 InvokeResult.Stop);
 
         // Routing is explicit above; nothing may be handled in-process by accident.

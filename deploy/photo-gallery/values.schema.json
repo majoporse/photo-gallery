@@ -195,6 +195,18 @@
               "type": "string",
               "description": "At least 32 characters when set. Empty generates one on first install; reused on upgrade."
             },
+            "embeddings": {
+              "type": "object",
+              "required": [
+                "apiKey"
+              ],
+              "properties": {
+                "apiKey": {
+                  "type": "string",
+                  "description": "Paid Gemini Developer API key. Required for Gemini; read only by API, worker and migrate."
+                }
+              }
+            },
             "admin": {
               "type": "object",
               "required": [
@@ -283,6 +295,11 @@
             "enabled": {
               "type": "boolean"
             },
+            "image": {
+              "type": "string",
+              "minLength": 1,
+              "description": "CNPG PostgreSQL 18 standard image containing pgvector 0.8.7 or later."
+            },
             "storage": {
               "type": "string",
               "minLength": 1
@@ -363,6 +380,70 @@
           "type": "string",
           "minLength": 1,
           "description": "Private originals bucket; also the Bucket CR name and image path."
+        },
+        "embeddings": {
+          "type": "object",
+          "required": [
+            "provider",
+            "model",
+            "baseEndpoint",
+            "dimensions",
+            "timeoutSeconds",
+            "maxConcurrency"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "Gemini",
+                "Deterministic"
+              ],
+              "description": "Production chart installs accept Gemini only; validation rejects the automated-test provider."
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "baseEndpoint": {
+              "type": "string",
+              "pattern": "^https?://"
+            },
+            "dimensions": {
+              "type": "integer",
+              "const": 1536,
+              "description": "Fixed by the PhotoEmbeddings vector(1536) schema."
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxConcurrency": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "search": {
+          "type": "object",
+          "required": [
+            "maxQueryLength",
+            "permitLimit",
+            "windowSeconds"
+          ],
+          "properties": {
+            "maxQueryLength": {
+              "type": "integer",
+              "minimum": 2
+            },
+            "permitLimit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "windowSeconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         }
       }
     },

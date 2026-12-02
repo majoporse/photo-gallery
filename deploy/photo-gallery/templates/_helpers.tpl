@@ -143,14 +143,20 @@ initContainers:
 {{- end -}}
 
 {{/*
-The notifier validates the admin session but never issues one, so it gets the
-signing key and the queue, not the admin password.
+The notifier validates the admin session but never issues one. It gets only its
+listener/auth/CORS settings, the signing key and the queue: no admin password,
+object-store settings or hosted-provider configuration.
 */}}
 {{- define "photo-gallery.notifier.env" -}}
-envFrom:
-  - configMapRef:
-      name: {{ include "photo-gallery.config.fullname" . }}
 env:
+  - name: ASPNETCORE_URLS
+    value: "http://+:8080"
+  - name: Auth__Issuer
+    value: "photo-gallery"
+  - name: Auth__Audience
+    value: "photo-gallery-admin"
+  - name: Cors__AllowedOrigin
+    value: {{ printf "https://%s" .Values.ingress.siteHost | quote }}
   - name: Auth__SigningKey
     valueFrom:
       secretKeyRef:
@@ -191,8 +197,8 @@ affinity:
 {{- end -}}
 
 {{/*
-Environment shared by the API Deployment and the migration Job, so the two
-cannot drift apart.
+Environment shared by the API Deployment, worker and migration Job, so their
+provider/storage configuration cannot drift apart.
 */}}
 {{- define "photo-gallery.api.env" -}}
 envFrom:
@@ -231,4 +237,9 @@ env:
       secretKeyRef:
         name: {{ .Values.secrets.app.secretName }}
         key: ConnectionStrings__Gallery
+  - name: Embeddings__ApiKey
+    valueFrom:
+      secretKeyRef:
+        name: {{ .Values.secrets.app.secretName }}
+        key: Embeddings__ApiKey
 {{- end -}}

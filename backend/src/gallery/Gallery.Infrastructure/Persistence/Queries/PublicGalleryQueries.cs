@@ -1,7 +1,10 @@
+using System.Linq.Expressions;
 using System.Text.Json;
 using Gallery.Application.Gallery;
 using Gallery.Domain.Photos;
 using Microsoft.EntityFrameworkCore;
+using Pgvector;
+using Pgvector.EntityFrameworkCore;
 
 namespace Gallery.Persistence.Queries;
 
@@ -191,6 +194,61 @@ public sealed class PublicGalleryQueries(GalleryDbContext database) : IPublicGal
         return photos.Select(ToSummary).ToArray();
     }
 
+    public async Task<IReadOnlyList<PhotoSummary>> SearchAsync(
+        string modelId,
+        IReadOnlyList<float> vector,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        if (vector.Count != 1536)
+        {
+            throw new ArgumentException("Search vectors must have 1536 dimensions.", nameof(vector));
+        }
+
+        var queryVector = new Vector(vector.ToArray());
+        var query =
+            from embedding in database.PhotoEmbeddings.AsNoTracking()
+            join photo in database.Photos.AsNoTracking() on embedding.PhotoId equals photo.Id
+            where embedding.ModelId == modelId
+            orderby embedding.Value.CosineDistance(queryVector), photo.Id
+            select photo;
+
+        var photos = await query.Take(limit).Select(PhotoProjection).ToListAsync(cancellationToken);
+        return photos.Select(ToSummary).ToArray();
+    }
+
+    public async Task<IReadOnlyList<PhotoSummary>?> GetSimilarAsync(
+        string id,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var sourceExists = await database.Photos
+            .AsNoTracking()
+            .AnyAsync(photo => photo.Id == id, cancellationToken);
+        if (!sourceExists)
+        {
+            return null;
+        }
+
+        var source = await database.PhotoEmbeddings
+            .AsNoTracking()
+            .SingleOrDefaultAsync(embedding => embedding.PhotoId == id, cancellationToken);
+        if (source is null)
+        {
+            return Array.Empty<PhotoSummary>();
+        }
+
+        var query =
+            from embedding in database.PhotoEmbeddings.AsNoTracking()
+            join photo in database.Photos.AsNoTracking() on embedding.PhotoId equals photo.Id
+            where embedding.PhotoId != id && embedding.ModelId == source.ModelId
+            orderby embedding.Value.CosineDistance(source.Value), photo.Id
+            select photo;
+
+        var photos = await query.Take(limit).Select(PhotoProjection).ToListAsync(cancellationToken);
+        return photos.Select(ToSummary).ToArray();
+    }
+
     public async Task<HomeFeed> GetHomeAsync(CancellationToken cancellationToken)
     {
         var featured = await database.Photos
@@ -213,6 +271,17 @@ public sealed class PublicGalleryQueries(GalleryDbContext database) : IPublicGal
 
         return new HomeFeed(featured.Select(ToSummary).ToArray(), collections.Items);
     }
+
+    private static readonly Expression<Func<Photo, PhotoRow>> PhotoProjection = photo => new PhotoRow(
+        photo.Id,
+        photo.OriginalSha256,
+        photo.Width,
+        photo.Height,
+        photo.DominantColor,
+        photo.Title,
+        photo.AltText,
+        photo.TakenAt,
+        photo.FeaturedRank);
 
     private static CollectionSummary ToSummary(CollectionRow row) =>
         new(row.Id, row.Slug, row.Name, row.Description, row.PhotoCount, row.Cover);

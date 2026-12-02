@@ -1,3 +1,4 @@
+using Gallery.Policy;
 using Gallery.Worker.Application.Storage;
 
 namespace Gallery.Worker.Application.Processing;
@@ -9,9 +10,9 @@ namespace Gallery.Worker.Application.Processing;
 /// </summary>
 public static class DerivativeKeys
 {
-    public const string Prefix = "derivatives";
+    public const string Prefix = UploadPolicy.DerivativePrefix;
     public const string ImmutableCache = "public, max-age=31536000, immutable";
 
     public static string For(string sha256, RenderedDerivative derivative) =>
-        $"{Prefix}/{sha256}/{derivative.FileName}";
+        UploadPolicy.DerivativeKey(sha256, derivative.Width, derivative.Format);
 }

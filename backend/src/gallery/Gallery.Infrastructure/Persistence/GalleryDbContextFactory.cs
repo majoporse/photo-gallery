@@ -18,7 +18,7 @@ public sealed class GalleryDbContextFactory : IDesignTimeDbContextFactory<Galler
 
         return new GalleryDbContext(
             new DbContextOptionsBuilder<GalleryDbContext>()
-                .UseNpgsql(connectionString)
+                .UseNpgsql(connectionString, options => options.UseVector())
                 .Options);
     }
 }

@@ -17,5 +17,14 @@ data:
   Auth__Issuer: "photo-gallery"
   Auth__Audience: "photo-gallery-admin"
   Cors__AllowedOrigin: {{ printf "https://%s" .Values.ingress.siteHost | quote }}
-  # Worker-only in practice; the API and notifier ignore it.
+  Embeddings__Provider: {{ .Values.config.embeddings.provider | quote }}
+  Embeddings__Model: {{ .Values.config.embeddings.model | quote }}
+  Embeddings__BaseEndpoint: {{ .Values.config.embeddings.baseEndpoint | quote }}
+  Embeddings__Dimensions: {{ .Values.config.embeddings.dimensions | quote }}
+  Embeddings__TimeoutSeconds: {{ .Values.config.embeddings.timeoutSeconds | quote }}
+  Embeddings__MaxConcurrency: {{ .Values.config.embeddings.maxConcurrency | quote }}
+  Search__MaxQueryLength: {{ .Values.config.search.maxQueryLength | quote }}
+  Search__PermitLimit: {{ .Values.config.search.permitLimit | quote }}
+  Search__WindowSeconds: {{ .Values.config.search.windowSeconds | quote }}
+  # Worker-only in practice; the API and migrate host ignore it.
   Uploads__MaxParallelRenders: {{ .Values.worker.maxParallelRenders | default 2 | quote }}

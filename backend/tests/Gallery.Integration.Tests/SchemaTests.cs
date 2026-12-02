@@ -1,5 +1,8 @@
 using Gallery.Domain.Collections;
+using Gallery.Domain.Photos;
+using Gallery.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Pgvector;
 
 namespace Gallery.Integration.Tests;
 
@@ -12,13 +15,45 @@ public sealed class SchemaTests(PostgresFixture fixture)
     private static readonly DateTimeOffset Now = new(2026, 10, 25, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task Migration_is_applied()
+    public async Task One_fresh_migration_installs_pgvector()
     {
         await using var database = fixture.CreateContext();
 
         var applied = await database.Database.GetAppliedMigrationsAsync();
+        var migration = Assert.Single(applied);
+        Assert.EndsWith("FreshGalleryWithEmbeddings", migration);
+        var version = await database.Database
+            .SqlQueryRaw<string>("""SELECT extversion AS "Value" FROM pg_extension WHERE extname = 'vector'""")
+            .SingleAsync();
+        Assert.Equal("0.8.7", version);
+    }
 
-        Assert.NotEmpty(applied);
+    [Fact]
+    public async Task Physical_photo_deletion_cascades_to_its_embedding()
+    {
+        await using var database = fixture.CreateContext();
+        var collection = Collection.Create("Embedding", $"embedding-{Ulid.NewUlid().ToString()[..10].ToLowerInvariant()}", Now);
+        var values = new float[1536];
+        values[0] = 1;
+        var photo = Photo.Create(
+            collection.Id,
+            "original.jpg",
+            new string('a', 64),
+            1200,
+            800,
+            "{}",
+            "#000000",
+            Now,
+            0);
+        database.Collections.Add(collection);
+        database.Photos.Add(photo);
+        database.PhotoEmbeddings.Add(new PhotoEmbedding(photo.Id, "gemini-embedding-2", Now, new Vector(values)));
+        await database.SaveChangesAsync();
+
+        database.Photos.Remove(photo);
+        await database.SaveChangesAsync();
+
+        Assert.False(await database.PhotoEmbeddings.AnyAsync(embedding => embedding.PhotoId == photo.Id));
     }
 
     [Fact]

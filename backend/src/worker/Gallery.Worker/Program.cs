@@ -1,4 +1,5 @@
 using Gallery.Contracts.Uploads;
+using Gallery.Embeddings;
 using Gallery.Worker.Application.Processing;
 using Gallery.Worker.Application.Storage;
 using Gallery.Worker.Infrastructure.Messaging;
@@ -18,12 +19,14 @@ var connectionString = builder.Configuration.GetConnectionString("Gallery")
     ?? throw new InvalidOperationException("ConnectionStrings__Gallery is required.");
 
 builder.Services.AddObjectStorage(builder.Configuration);
+builder.Services.AddEmbeddings(builder.Configuration, builder.Environment.IsProduction());
 // DI cannot supply the int on its own; the cap is a worker tuning knob.
 var maxParallelRenders = builder.Configuration.GetValue("Uploads:MaxParallelRenders", 2);
 builder.Services.AddSingleton(serviceProvider => new UploadPipeline(
     serviceProvider.GetRequiredService<IObjectStore>(),
     serviceProvider.GetRequiredService<IImageProcessor>(),
     serviceProvider.GetRequiredService<IImageFormatDetector>(),
+    serviceProvider.GetRequiredService<IEmbeddingProvider>(),
     maxParallelRenders));
 builder.Services.AddScoped<IUploadResults, WolverineUploadResults>();
 
@@ -40,4 +43,7 @@ builder.UseWolverine(options =>
 });
 
 var host = builder.Build();
+host.Services.GetRequiredService<EmbeddingOptions>()
+    .Validate(builder.Environment.IsProduction(), requireApiKey: true);
+
 await host.RunAsync();

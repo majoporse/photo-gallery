@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Gallery.Contracts.Uploads;
 using Gallery.Domain.Uploads;
+using Gallery.Embeddings;
 using Gallery.Policy;
 using Gallery.Worker.Application.Storage;
 
@@ -16,6 +17,7 @@ public sealed class UploadPipeline(
     IObjectStore store,
     IImageProcessor processor,
     IImageFormatDetector detector,
+    IEmbeddingProvider embeddings,
     int maxParallelRenders = 2)
 {
     // Each slot holds one 2048px encode and its pixel cache. The host sets this
@@ -87,6 +89,7 @@ public sealed class UploadPipeline(
         var sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
         var originalKey = $"{photoId}/{UploadPolicy.SafeFileName(fileName)}";
         var derivativeKeys = new List<string>(UploadPolicy.Ladder.Count * UploadPolicy.Formats.Count);
+        byte[]? embeddingJpeg = null;
 
         await _concurrency.WaitAsync(cancellationToken);
         try
@@ -94,6 +97,7 @@ public sealed class UploadPipeline(
             using var source = new MemoryStream(bytes, writable: false);
             foreach (var derivative in processor.Render(source, UploadPolicy.Ladder, UploadPolicy.Formats))
             {
+                embeddingJpeg ??= derivative.Format == DerivativeFormat.Jpeg ? derivative.Bytes : null;
                 var key = DerivativeKeys.For(sha256, derivative);
                 using var buffer = new MemoryStream(derivative.Bytes, writable: false);
                 await store.PutAsync(
@@ -106,9 +110,34 @@ public sealed class UploadPipeline(
                 derivativeKeys.Add(key);
             }
         }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            ProcessingFailure.Tag(exception, sha256);
+            throw;
+        }
         finally
         {
             _concurrency.Release();
+        }
+
+        EmbeddingResult embedding;
+        try
+        {
+            if (embeddingJpeg is null)
+            {
+                using var source = new MemoryStream(bytes, writable: false);
+                embeddingJpeg = processor.Render(
+                    source,
+                    [Math.Min(UploadPolicy.Ladder[0], metadata.Width)],
+                    [DerivativeFormat.Jpeg]).Single().Bytes;
+            }
+
+            embedding = await embeddings.EmbedImageAsync(embeddingJpeg, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            ProcessingFailure.Tag(exception, sha256);
+            throw;
         }
 
         return UploadResult.Success(new ProcessedPhoto(
@@ -118,7 +147,8 @@ public sealed class UploadPipeline(
             metadata.Height,
             metadata.ExifJson,
             metadata.DominantColor,
-            derivativeKeys));
+            derivativeKeys,
+            new ProcessedEmbedding(embedding.ModelId, embedding.Dimensions, embedding.Values)));
     }
 
     private static async Task<byte[]> ReadBoundedAsync(Stream content, CancellationToken cancellationToken)

@@ -5,10 +5,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using Pgvector;
 
 #nullable disable
 
-namespace Gallery.Persistence.Migrations
+namespace Gallery.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(GalleryDbContext))]
     partial class GalleryDbContextModelSnapshot : ModelSnapshot
@@ -20,6 +21,7 @@ namespace Gallery.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.13")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("Gallery.Domain.Collections.Collection", b =>
@@ -229,6 +231,28 @@ namespace Gallery.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Gallery.Persistence.PhotoEmbedding", b =>
+                {
+                    b.Property<string>("PhotoId")
+                        .HasColumnType("character varying(26)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ModelId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Vector>("Value")
+                        .IsRequired()
+                        .HasColumnType("vector(1536)");
+
+                    b.HasKey("PhotoId");
+
+                    b.ToTable("PhotoEmbeddings");
+                });
+
             modelBuilder.Entity("Gallery.Domain.Photos.Photo", b =>
                 {
                     b.HasOne("Gallery.Domain.Collections.Collection", null)
@@ -244,6 +268,15 @@ namespace Gallery.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("CollectionId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gallery.Persistence.PhotoEmbedding", b =>
+                {
+                    b.HasOne("Gallery.Domain.Photos.Photo", null)
+                        .WithOne()
+                        .HasForeignKey("Gallery.Persistence.PhotoEmbedding", "PhotoId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 #pragma warning restore 612, 618

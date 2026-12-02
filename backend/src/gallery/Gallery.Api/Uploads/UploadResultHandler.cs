@@ -2,8 +2,12 @@ using Gallery.Application.Uploads;
 using Gallery.Contracts.Uploads;
 using Gallery.Domain.Photos;
 using Gallery.Domain.Uploads;
+using Gallery.Embeddings;
+using Gallery.Infrastructure.Uploads;
 using Gallery.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Pgvector;
 using Wolverine.Attributes;
 
 namespace Gallery.Api.Uploads;
@@ -25,11 +29,15 @@ namespace Gallery.Api.Uploads;
 public sealed class UploadResultHandler(
     IDbContextFactory<GalleryDbContext> contexts,
     IUploadStatusPublisher status,
-    TimeProvider clock)
+    TimeProvider clock,
+    IOptions<EmbeddingOptions> embeddingOptions,
+    ProcessingArtifactCleanup artifacts)
 {
     public async Task Handle(PhotoProcessed message, CancellationToken cancellationToken)
     {
         await using var database = await contexts.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        await ProcessingArtifactCleanup.AcquireAsync(database, cancellationToken);
 
         var upload = await database.Uploads.FirstOrDefaultAsync(
             candidate => candidate.Id == message.UploadId,
@@ -42,8 +50,13 @@ public sealed class UploadResultHandler(
 
         var now = clock.GetUtcNow();
         var processed = message.Photo;
-
-        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        var configured = embeddingOptions.Value;
+        if (!string.Equals(processed.Embedding.ModelId, configured.Model, StringComparison.Ordinal) ||
+            processed.Embedding.Dimensions != configured.Dimensions ||
+            processed.Embedding.Values.Count != configured.Dimensions)
+        {
+            throw new InvalidOperationException("The processed Photo embedding does not match the configured model contract.");
+        }
 
         // The seam for a future delete-collection flow: it must take this same
         // row lock, or an insert can land in a collection being removed.
@@ -70,6 +83,11 @@ public sealed class UploadResultHandler(
                 now,
                 upload.Position,
                 id: upload.PhotoId));
+            database.PhotoEmbeddings.Add(new PhotoEmbedding(
+                upload.PhotoId,
+                processed.Embedding.ModelId,
+                now,
+                new Vector(processed.Embedding.Values.ToArray())));
         }
 
         upload.Succeed(now);
@@ -82,21 +100,51 @@ public sealed class UploadResultHandler(
     public async Task Handle(UploadRejected message, CancellationToken cancellationToken)
     {
         await using var database = await contexts.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        await ProcessingArtifactCleanup.AcquireAsync(database, cancellationToken);
 
         var upload = await database.Uploads.FirstOrDefaultAsync(
             candidate => candidate.Id == message.UploadId,
             cancellationToken);
 
-        if (upload is null || upload.IsTerminal)
+        if (upload is null)
         {
+            return;
+        }
+
+        if (upload.IsTerminal)
+        {
+            if (upload.Status == UploadStatus.Rejected && message.Reason == RejectionReason.ProcessingFailed)
+            {
+                await CleanupArtifacts(message, upload.ObjectKey, database, cancellationToken);
+            }
+
             return;
         }
 
         upload.Reject(ToDomain(message.Reason), clock.GetUtcNow(), message.Detail);
         await database.SaveChangesAsync(cancellationToken);
 
+        if (message.Reason == RejectionReason.ProcessingFailed)
+        {
+            await CleanupArtifacts(message, upload.ObjectKey, database, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
         await status.PublishAsync(UploadViews.From(upload), cancellationToken);
     }
+
+    private Task CleanupArtifacts(
+        UploadRejected message,
+        string originalKey,
+        GalleryDbContext database,
+        CancellationToken cancellationToken) =>
+        artifacts.CleanupInTransactionAsync(
+            database,
+            message.UploadId,
+            originalKey,
+            message.OriginalSha256,
+            cancellationToken);
 
     private static UploadRejection ToDomain(RejectionReason reason) => reason switch
     {
