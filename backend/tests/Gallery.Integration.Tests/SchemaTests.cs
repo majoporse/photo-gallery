@@ -47,7 +47,7 @@ public sealed class SchemaTests(PostgresFixture fixture)
             0);
         database.Collections.Add(collection);
         database.Photos.Add(photo);
-        database.PhotoEmbeddings.Add(new PhotoEmbedding(photo.Id, "gemini-embedding-2", Now, new Vector(values)));
+        database.PhotoEmbeddings.Add(new PhotoEmbedding(photo.Id, "cohere/embed-5-fast", Now, new Vector(values)));
         await database.SaveChangesAsync();
 
         database.Photos.Remove(photo);

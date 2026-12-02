@@ -1,13 +1,12 @@
 name: photo-gallery
 
 x-embeddings: &embeddings
-  Embeddings__Provider: ${EMBEDDINGS_PROVIDER:-Gemini}
-  Embeddings__Model: gemini-embedding-2
-  Embeddings__BaseEndpoint: https://generativelanguage.googleapis.com
+  Embeddings__Provider: ${EMBEDDINGS_PROVIDER:-OpenRouter}
+  Embeddings__Model: cohere/embed-5-fast
+  Embeddings__BaseEndpoint: https://openrouter.ai/api
   Embeddings__Dimensions: "1536"
   Embeddings__TimeoutSeconds: "20"
-  Embeddings__MaxConcurrency: "2"
-  Embeddings__ApiKey: ${GEMINI_API_KEY:-}
+  Embeddings__ApiKey: ${OPENROUTER_API_KEY:-}
 
 # Local development. Production is one Helm chart (deploy/photo-gallery).
 #   cp .env.example .env
@@ -117,8 +116,6 @@ services:
       Auth__CookieSecure: "false"
       Cors__AllowedOrigin: ${PUBLIC_SITE_URL:-http://localhost:3000}
       Search__MaxQueryLength: "200"
-      Search__PermitLimit: "30"
-      Search__WindowSeconds: "60"
     depends_on:
       postgres:
         condition: service_healthy

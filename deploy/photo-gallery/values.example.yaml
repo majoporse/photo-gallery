@@ -44,16 +44,13 @@ api:
 # competes with request serving, and should be able to scale on its own.
 worker:
   replicas: 1
-  # Simultaneous encodes per worker process. Each slot holds a 2048px encode
-  # and its pixel cache, so raise this with resources.limits.cpu and memory.
-  maxParallelRenders: 2
   resources:
     requests:
       cpu: 250m
       memory: 256Mi
     limits:
-      # Sized for maxParallelRenders: each slot holds one 2048px encode;
-      # Magick's pixel cache spills to the emptyDir mounted at /tmp.
+      # Resource limits govern processing capacity; Magick's pixel cache spills
+      # to the emptyDir mounted at /tmp.
       cpu: "2"
       memory: 2Gi
 
@@ -86,7 +83,7 @@ podAntiAffinity: preferred
 
 # Everything secret in one place. The name and the value of each Secret are in
 # the same block. The signing key is generated once and read back on upgrade;
-# the Postgres password, admin hash and Gemini API key are supplied.
+# the Postgres password, admin hash and OpenRouter API key are supplied.
 secrets:
   # The chart creates the imagePullSecret when both values are set. The registry
   # host is derived from image.api.repository. Leave both empty for a public
@@ -108,7 +105,7 @@ secrets:
       # PBKDF2/Argon2 helper. See README.md for the one-liner.
       passwordHash: "__required__"
     embeddings:
-      # Paid Gemini Developer API key. Never sent to web or notifier.
+      # OpenRouter API key. Never sent to web or notifier.
       apiKey: "__required__"
 
   # The CNPG initdb owner and database.
@@ -175,20 +172,17 @@ config:
   storagePublicBucket: photos
   storagePrivateBucket: originals
   embeddings:
-    # Production accepts only Gemini. Deterministic is for Compose-based
+    # Production accepts only OpenRouter. Deterministic is for Compose-based
     # automated Development/Test runs and is rejected by chart validation.
-    provider: Gemini
-    model: gemini-embedding-2
-    baseEndpoint: https://generativelanguage.googleapis.com
+    provider: OpenRouter
+    model: cohere/embed-5-fast
+    baseEndpoint: https://openrouter.ai/api
     # Fixed by the PhotoEmbeddings vector(1536) schema; changing model space
     # requires a fresh index/re-embedding strategy, not a configuration rollout.
     dimensions: 1536
     timeoutSeconds: 20
-    maxConcurrency: 2
   search:
     maxQueryLength: 200
-    permitLimit: 30
-    windowSeconds: 60
 
 ingress:
   # Hostnames must be DNS names; __required__ is rejected at install time.

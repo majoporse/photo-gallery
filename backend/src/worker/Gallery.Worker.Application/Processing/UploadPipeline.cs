@@ -17,26 +17,8 @@ public sealed class UploadPipeline(
     IObjectStore store,
     IImageProcessor processor,
     IImageFormatDetector detector,
-    IEmbeddingProvider embeddings,
-    int maxParallelRenders = 2)
+    IEmbeddingProvider embeddings)
 {
-    // Each slot holds one 2048px encode and its pixel cache. The host sets this
-    // from Uploads:MaxParallelRenders (default 2) to match the container's CPU
-    // and memory limits; the chart keeps all three in step.
-    private readonly SemaphoreSlim _concurrency = CreateConcurrency(maxParallelRenders);
-
-    private static SemaphoreSlim CreateConcurrency(int maxParallelRenders)
-    {
-        if (maxParallelRenders < 1)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(maxParallelRenders),
-                maxParallelRenders,
-                "Uploads:MaxParallelRenders must be at least 1.");
-        }
-
-        return new SemaphoreSlim(maxParallelRenders, maxParallelRenders);
-    }
 
     public async Task<UploadResult> ProcessAsync(
         string photoId,
@@ -91,7 +73,6 @@ public sealed class UploadPipeline(
         var derivativeKeys = new List<string>(UploadPolicy.Ladder.Count * UploadPolicy.Formats.Count);
         byte[]? embeddingJpeg = null;
 
-        await _concurrency.WaitAsync(cancellationToken);
         try
         {
             using var source = new MemoryStream(bytes, writable: false);
@@ -114,10 +95,6 @@ public sealed class UploadPipeline(
         {
             ProcessingFailure.Tag(exception, sha256);
             throw;
-        }
-        finally
-        {
-            _concurrency.Release();
         }
 
         EmbeddingResult embedding;

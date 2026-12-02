@@ -24,7 +24,7 @@ public sealed class SearchEndpointTests(WebApplicationFactory<Program> factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("modrý les", provider.TextQueries.Single());
         Assert.Equal(0, provider.ImageCalls);
-        Assert.Equal("gemini-embedding-2", queries.SearchModel);
+        Assert.Equal("cohere/embed-5-fast", queries.SearchModel);
         Assert.Equal(24, queries.SearchLimit);
         Assert.Same(provider.Result.Values, queries.SearchVector);
         Assert.NotNull(response.Content.Headers.ContentType);
@@ -95,27 +95,18 @@ public sealed class SearchEndpointTests(WebApplicationFactory<Program> factory)
     }
 
     [Fact]
-    public async Task Text_search_has_a_dedicated_per_ip_rate_limit()
+    public async Task Text_search_allows_parallel_requests_without_a_dedicated_ip_rate_limit()
     {
         var provider = new RecordingEmbeddingProvider();
         var queries = new RecordingGalleryQueries();
-        using var client = Factory(provider, queries, builder =>
-        {
-            builder.UseSetting("Search:PermitLimit", "1");
-            builder.UseSetting("Search:WindowSeconds", "60");
-        }).CreateClient();
+        using var client = Factory(provider, queries).CreateClient();
 
-        var first = await client.GetAsync("/api/v1/search?q=forest");
-        var limited = await client.GetAsync("/api/v1/search?q=forest");
-        var home = await client.GetAsync("/api/v1/home");
-        var similar = await client.GetAsync("/api/v1/photos/known/similar");
+        var responses = await Task.WhenAll(
+            client.GetAsync("/api/v1/search?q=forest"),
+            client.GetAsync("/api/v1/search?q=mountains"));
 
-        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
-        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
-        Assert.Equal("application/problem+json", limited.Content.Headers.ContentType?.MediaType);
-        Assert.Equal(HttpStatusCode.OK, home.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, similar.StatusCode);
-        Assert.Single(provider.TextQueries);
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        Assert.Equal(2, provider.TextQueries.Count);
     }
 
     [Fact]
@@ -192,7 +183,7 @@ public sealed class SearchEndpointTests(WebApplicationFactory<Program> factory)
     private sealed class RecordingEmbeddingProvider : IEmbeddingProvider
     {
         public EmbeddingResult Result { get; } = new(
-            "gemini-embedding-2",
+            "cohere/embed-5-fast",
             1536,
             Enumerable.Repeat(0.25f, 1536).ToArray());
         public List<string> TextQueries { get; } = [];

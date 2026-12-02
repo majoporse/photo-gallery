@@ -1,3 +1,7 @@
+---
+Status: provider and request-throttling choices superseded in part by ADR 0012.
+---
+
 # Hosted multilingual embeddings are part of Photo processing
 
 The Gallery needs multilingual text discovery and Photo-to-Photo similarity without operating a model server. It uses the paid Google Gemini Developer API with `gemini-embedding-2` at 1536 dimensions, behind one provider abstraction shared by the API and worker. The API embeds only the visitor's query. After normal file validation, the worker sends exactly one bounded, metadata-stripped JPEG Derivative for image inference; the archival Original and its EXIF are never sent. No Python, ONNX, model files, GPU or new runtime Deployment is involved.

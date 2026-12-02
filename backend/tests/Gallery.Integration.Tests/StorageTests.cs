@@ -223,7 +223,7 @@ public sealed class StorageTests(SeaweedFixture fixture)
             Images.Add(jpegDerivative.ToArray());
             var values = new float[1536];
             values[0] = 1;
-            return Task.FromResult(new EmbeddingResult("gemini-embedding-2", 1536, values));
+            return Task.FromResult(new EmbeddingResult("cohere/embed-5-fast", 1536, values));
         }
     }
 

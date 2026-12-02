@@ -16,20 +16,24 @@ import { useRootData } from "~/lib/root-data";
 /**
  * Phone composition: the desktop strip rotated into a vertical film roll.
  *
- * A 16px paper gate stays on screen while the strip travels one pixel per
- * pixel of scroll, so the film reads as passing through a projector instead
- * of trailing a spring. The opening frame fills the gate and keeps the desktop
- * CRT reveal; the rest keep their real ratio at the gate width. The name stays
- * pinned and wipes in at the same progress as desktop. Per-frame parallax is
- * the desktop one with the axis flipped: images drift inside their frames.
+ * A 16px paper gate sits below the pinned header and stays on screen while the
+ * strip travels one pixel per pixel of scroll, so the film reads as passing
+ * through a projector instead of trailing a spring. The opening frame fills the
+ * gate. Its CRT reveal is a one-shot animation when the intro mounts: phones
+ * collapse their URL bar on the first scroll, and a reveal tied to that scroll
+ * made the photograph jump. The rest keep their real ratio at the gate width.
+ * The name stays pinned and wipes in at the same progress as desktop. Per-frame
+ * parallax is the desktop one with the axis flipped: images drift inside their
+ * frames.
  */
 const FRAME_COUNT = 10;
 const GUTTER_PX = 16;
 const FRAME_GAP_PX = 12;
-const REVEAL: [number, number] = [0, 0.08];
-const REVEAL_FLASH_AT = 0.028;
 const NAME_REVEAL: [number, number] = [0.34, 0.52];
 const IMAGE_SIZES = "calc(100vw - 2rem)";
+
+/** Header height before the real one is measured; matches the mobile bar. */
+const FALLBACK_HEADER_PX = 53;
 
 /**
  * Per-frame parallax as a percentage of the frame height. Each image runs from
@@ -46,8 +50,8 @@ const PARALLAX_BLEED_PCT = Math.max(...PARALLAX_PCT) + 2;
 const IMAGE_HEIGHT_PCT = 100 + PARALLAX_BLEED_PCT * 2;
 const IMAGE_TOP_PCT = -PARALLAX_BLEED_PCT;
 
-/** Parallax starts once the opener has finished revealing. */
-const TRAVEL: [number, number] = [REVEAL[1], 1];
+/** Parallax runs across the whole travel now that the reveal is not scroll-linked. */
+const TRAVEL: [number, number] = [0, 1];
 
 interface MobileIntroProps {
   photos: readonly PhotoSummary[];
@@ -61,11 +65,13 @@ export function MobileIntro({ photos }: MobileIntroProps) {
   const stripRef = useRef<HTMLDivElement>(null);
   const [stripHeight, setStripHeight] = useState(0);
   const [stageHeight, setStageHeight] = useState(0);
+  const headerHeight = useSiteHeaderHeight();
 
-  const { scrollYProgress } = useScroll({
-    target: trackRef,
-    offset: ["start start", "end end"],
-  });
+  // The intro is the first section on the page, so window scroll is the travel.
+  // Normalising by maxShift (instead of a target offset) removes the header's
+  // height from the progress, which would otherwise be a dead strip of scroll.
+  const { scrollY } = useScroll();
+  const maxShift = useMotionValue(0);
 
   useLayoutEffect(() => {
     const strip = stripRef.current;
@@ -87,25 +93,29 @@ export function MobileIntro({ photos }: MobileIntroProps) {
   }, []);
 
   const gateHeight = Math.max(0, stageHeight - GUTTER_PX * 2);
-  const maxShift = useMotionValue(0);
 
   useLayoutEffect(() => {
     maxShift.set(Math.max(0, stripHeight - gateHeight));
   }, [gateHeight, maxShift, stripHeight]);
 
+  const progress = useTransform(() => {
+    const shift = maxShift.get();
+    return shift > 0 ? Math.min(1, Math.max(0, scrollY.get() / shift)) : 0;
+  });
+
   // Both values are read reactively, so a resize re-maps the same 0..1 scroll.
-  const y = useTransform(() => -scrollYProgress.get() * maxShift.get());
+  const y = useTransform(() => -progress.get() * maxShift.get());
   const nameClip = useTransform(
-    scrollYProgress,
+    progress,
     NAME_REVEAL,
     ["inset(0% 100% 0% 0%)", "inset(0% 0% 0% 0%)"],
   );
-  const cueOpacity = useTransform(scrollYProgress, [0, 0.02], [1, 0]);
+  const cueOpacity = useTransform(progress, [0, 0.02], [1, 0]);
 
   const trackHeight =
     stripHeight > 0 && stageHeight > 0
       ? Math.max(stripHeight + GUTTER_PX * 2, stageHeight)
-      : "100dvh";
+      : "100svh";
 
   return (
     <section
@@ -116,7 +126,11 @@ export function MobileIntro({ photos }: MobileIntroProps) {
     >
       <div
         ref={stageRef}
-        className="sticky top-0 h-dvh overflow-hidden bg-bg p-4"
+        className="sticky overflow-hidden bg-bg p-4"
+        style={{
+          top: headerHeight,
+          height: `calc(100svh - ${headerHeight}px)`,
+        }}
       >
         <div className="relative h-full overflow-hidden">
           <motion.div
@@ -128,7 +142,8 @@ export function MobileIntro({ photos }: MobileIntroProps) {
               <MobileOpener
                 photo={frames[0]}
                 imageBaseUrl={imageBaseUrl}
-                progress={scrollYProgress}
+                progress={progress}
+                height={gateHeight}
               />
             ) : null}
             {frames.slice(1).map((photo, index) => (
@@ -137,7 +152,7 @@ export function MobileIntro({ photos }: MobileIntroProps) {
                 photo={photo}
                 imageBaseUrl={imageBaseUrl}
                 index={index + 1}
-                progress={scrollYProgress}
+                progress={progress}
               />
             ))}
           </motion.div>
@@ -176,28 +191,48 @@ function MobileOpener({
   photo,
   imageBaseUrl,
   progress,
+  height,
 }: {
   photo: PhotoSummary;
   imageBaseUrl: string;
   progress: MotionValue<number>;
+  height: number;
 }) {
   const parallax = useParallax(progress, 0);
-  const revealClip = useTransform(() => {
-    const inset = revealInset(progress.get());
-    return `inset(${inset}% 0% ${inset}% 0%)`;
-  });
-  const revealFilter = useTransform(() => {
-    const [brightness, contrast] = revealTone(progress.get());
-    return `brightness(${brightness}) contrast(${contrast})`;
-  });
 
   return (
     <div
       className="relative w-full shrink-0 overflow-hidden"
-      style={{ height: `calc(100dvh - ${GUTTER_PX * 2}px)` }}
+      style={{
+        height:
+          height > 0
+            ? height
+            : `calc(100svh - ${FALLBACK_HEADER_PX}px - ${GUTTER_PX * 2}px)`,
+      }}
     >
       <motion.div
-        style={{ clipPath: revealClip, filter: revealFilter }}
+        initial={{
+          clipPath: "inset(50% 0% 50% 0%)",
+          filter: "brightness(2.6) contrast(1.06)",
+        }}
+        animate={{
+          clipPath: [
+            "inset(50% 0% 50% 0%)",
+            "inset(30% 0% 30% 0%)",
+            "inset(0% 0% 0% 0%)",
+          ],
+          filter: [
+            "brightness(2.6) contrast(1.06)",
+            "brightness(1.9) contrast(1.03)",
+            "brightness(1) contrast(1)",
+          ],
+        }}
+        transition={{
+          duration: 1.1,
+          delay: 0.15,
+          times: [0, 0.35, 1],
+          ease: "easeOut",
+        }}
         className="absolute inset-0 overflow-hidden"
       >
         <FrameImage
@@ -281,29 +316,25 @@ function useParallax(
   return useTransform(progress, TRAVEL, [`-${shift}%`, `${shift}%`]);
 }
 
-/** Vertical inset of the opener: half open, a band at the flash, then full. */
-function revealInset(progress: number): number {
-  if (progress <= REVEAL_FLASH_AT) {
-    return 50 - 20 * (progress / REVEAL_FLASH_AT);
-  }
-  const t = Math.min(
-    1,
-    (progress - REVEAL_FLASH_AT) / (REVEAL[1] - REVEAL_FLASH_AT),
-  );
-  return 30 * (1 - t);
-}
+/** Sticky stage sits below the always-visible mobile header. */
+function useSiteHeaderHeight(): number {
+  const [height, setHeight] = useState(FALLBACK_HEADER_PX);
 
-/** Over-exposed at the flash, settling to the true photograph. */
-function revealTone(progress: number): [number, number] {
-  if (progress <= REVEAL_FLASH_AT) {
-    const t = progress / REVEAL_FLASH_AT;
-    return [2.6 - 0.7 * t, 1.06 - 0.03 * t];
-  }
-  const t = Math.min(
-    1,
-    (progress - REVEAL_FLASH_AT) / (REVEAL[1] - REVEAL_FLASH_AT),
-  );
-  return [1.9 - 0.9 * t, 1.03 - 0.03 * t];
+  useLayoutEffect(() => {
+    const header = document.querySelector<HTMLElement>("[data-site-header]");
+    if (!header) {
+      return;
+    }
+
+    const sync = () => setHeight(header.offsetHeight);
+
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+
+  return height;
 }
 
 function MobileNameCard() {

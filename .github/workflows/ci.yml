@@ -232,7 +232,7 @@ jobs:
             --set-string secrets.postgres.password="$POSTGRES_PASSWORD" \
             --set secrets.app.admin.username="$ADMIN_USERNAME" \
             --set-string secrets.app.admin.passwordHash="$ADMIN_PASSWORD_HASH" \
-            --set-string secrets.app.embeddings.apiKey="$GEMINI_API_KEY" \
+            --set-string secrets.app.embeddings.apiKey="$OPENROUTER_API_KEY" \
             --wait --timeout 15m
         env:
           SITE_HOST: ${{ secrets.SITE_HOST }}
@@ -243,7 +243,7 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME }}
           ADMIN_PASSWORD_HASH: ${{ secrets.ADMIN_PASSWORD_HASH }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
 
 # Required repository secrets:
 #   KUBECONFIG_B64        base64 of a kubeconfig with deploy rights
@@ -253,7 +253,7 @@ jobs:
 #   POSTGRES_PASSWORD     the Postgres owner password (must match an existing cluster)
 #   ADMIN_USERNAME
 #   ADMIN_PASSWORD_HASH   `dotnet run --no-launch-profile -v q --project backend/src/gallery/Gallery.Api -- hash-password '...'`
-#   GEMINI_API_KEY        paid Gemini Developer API key used by API/worker/migrate
+#   OPENROUTER_API_KEY        OpenRouter API key used by API/worker/migrate
 #   SITE_HOST / API_HOST / IMAGE_HOST
 #
 # Operators (cert-manager, CloudNativePG, SeaweedFS) are installed outside this

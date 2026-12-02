@@ -60,9 +60,9 @@ dev credentials, a development admin (`admin` / `dev-password`), a signing key
 and `http://localhost:3000` as the allowed origin. Start the storage half with
 `docker compose -f compose.storage.yaml up -d` from the repository root. Real
 local search and upload processing additionally require the key. Compose maps
-`GEMINI_API_KEY` to `Embeddings__ApiKey`; when running natively, export
-`Embeddings__ApiKey="$GEMINI_API_KEY"` (or set the bound key directly). The
-default provider is Gemini in both development and production.
+`OPENROUTER_API_KEY` to `Embeddings__ApiKey`; when running natively, export
+`Embeddings__ApiKey="$OPENROUTER_API_KEY"` (or set the bound key directly). The
+default provider is OpenRouter in both development and production.
 
 Without that profile — a container, or a production host — the process starts
 and `/api/v1/health` answers, but `/api/v1/health/ready` returns 503 and names
@@ -83,15 +83,13 @@ Environment variables use `__` for nesting.
 | `Admin__PasswordHash` | PBKDF2 hash, see below |
 | `Auth__SigningKey` | HS256 key, 32+ bytes |
 | `Cors__AllowedOrigin` | the SPA origin, e.g. `https://gallery.example.com` |
-| `Uploads__MaxParallelRenders` | worker: simultaneous encodes, default `2` |
-| `Embeddings__Provider` | API/worker/migrate registration: `Gemini` (default) or automated-test-only `Deterministic` |
-| `Embeddings__Model` | API/worker/migrate: `gemini-embedding-2` |
-| `Embeddings__BaseEndpoint` | API/worker/migrate: `https://generativelanguage.googleapis.com` |
+| `Embeddings__Provider` | API/worker/migrate registration: `OpenRouter` (default) or automated-test-only `Deterministic` |
+| `Embeddings__Model` | API/worker/migrate: `cohere/embed-5-fast` |
+| `Embeddings__BaseEndpoint` | API/worker/migrate: `https://openrouter.ai/api` |
 | `Embeddings__Dimensions` | API/worker/migrate: `1536`, matching the `vector(1536)` schema |
-| `Embeddings__TimeoutSeconds` / `Embeddings__MaxConcurrency` | provider call timeout `20` seconds / outbound concurrency `2` |
-| `Embeddings__ApiKey` | secret paid Gemini Developer API key; Compose maps `GEMINI_API_KEY`, native hosts set this key directly, production uses chart/CI secret configuration |
+| `Embeddings__TimeoutSeconds` | provider call timeout, default `20` seconds; calls otherwise run in parallel |
+| `Embeddings__ApiKey` | secret OpenRouter key; Compose maps `OPENROUTER_API_KEY`, native hosts set this key directly, production uses chart/CI secret configuration |
 | `Search__MaxQueryLength` | API: maximum trimmed query length, `200` characters |
-| `Search__PermitLimit` / `Search__WindowSeconds` | API: anonymous per-IP fixed-window limit, `30` requests per `60` seconds |
 
 `example.json` next to this README lists every key with its development default.
 It is a reference only: nothing loads it, and the credentials in it are the same
@@ -166,7 +164,7 @@ EMBEDDINGS_PROVIDER=Deterministic dotnet test
 Integration tests start real containers (pgvector 0.8.7 on PostgreSQL 18 and
 SeaweedFS) via Testcontainers, so Docker must be running. S3 and vector ranking
 use the real infrastructure; only hosted inference is replaced with the explicit
-deterministic test provider. No test requires a Gemini key or live inference.
+deterministic test provider. No test requires an OpenRouter key or live inference.
 
 ## Contract
 

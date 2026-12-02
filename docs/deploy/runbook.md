@@ -21,7 +21,7 @@ export NS=photo-gallery
 export REGISTRY=registry.hatal.cc
 export REGISTRY_USER=...
 export REGISTRY_PASSWORD=...
-export GEMINI_API_KEY=...  # paid Gemini Developer API key; keep it out of shell history/logs
+export OPENROUTER_API_KEY=...  # OpenRouter API key; keep it out of shell history/logs
 kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
 ```
 
@@ -114,9 +114,9 @@ values:
   password.
 - **Admin hash**: the password itself never goes into values; hash it with the
   API helper.
-- **Gemini Developer API key**: `secrets.app.embeddings.apiKey`, required for the
+- **OpenRouter API key**: `secrets.app.embeddings.apiKey`, required for the
   default real provider. It is injected only into the API, worker and migrate
-  Job, never web or notifier. Real local development uses `GEMINI_API_KEY` too;
+  Job, never web or notifier. Real local development uses `OPENROUTER_API_KEY` too;
   automated Development/Test runs explicitly select `Deterministic` instead.
 
 ```bash
@@ -132,23 +132,29 @@ export ADMIN_PASSWORD_HASH="$(docker run --rm "$REGISTRY/gallery/api:$GITHUB_SHA
 
 ## 6. The app and the platform
 
+Keep every host and secret in the gitignored `deploy/photo-gallery/values.yaml`.
+The editable `values.example.yaml` is only a starting template; do not put real
+credentials in it or in the checkout. With a complete private values file, do
+not repeat credentials with `--set` or create `gallery-secrets` manually.
+
+For the first installation, use `helm upgrade --install` with your normal
+namespace options. Once the `gallery` release exists and its namespace is
+selected, the entire update command is:
+
 ```bash
-helm upgrade --install gallery deploy/photo-gallery \
-  -f deploy/photo-gallery/values.example.yaml \
-  --namespace "$NS" --create-namespace \
-  --set ingress.siteHost="$DOMAIN" \
-  --set ingress.apiHost="api.$DOMAIN" \
-  --set ingress.imageHost="img.$DOMAIN" \
-  --set image.api.repository="$REGISTRY/gallery/api" \
-  --set image.web.repository="$REGISTRY/gallery/web" \
-  --set image.api.tag="$GITHUB_SHA" \
-  --set image.web.tag="$GITHUB_SHA" \
-  --set secrets.registry.username="$REGISTRY_USER" \
-  --set-string secrets.registry.password="$REGISTRY_PASSWORD" \
-  --set-string secrets.postgres.password="$POSTGRES_PASSWORD" \
-  --set-string secrets.app.admin.passwordHash="$ADMIN_PASSWORD_HASH" \
-  --set-string secrets.app.embeddings.apiKey="$GEMINI_API_KEY" \
-  --wait --timeout 15m
+helm upgrade gallery deploy/photo-gallery
+```
+
+The application Secret is an earlier Helm hook (weight `-10`) than the migrate
+Job (weight `-5`). This means `Embeddings__ApiKey` is written before the
+pre-upgrade migration Job reads it. This also fixes the old failure mode where
+a required Secret entry existed in `values.yaml`, but the migration Job started
+before that entry reached the cluster.
+
+```bash
+kubectl -n "$NS" rollout status deploy/gallery-api --timeout=180s
+kubectl -n "$NS" rollout status deploy/gallery-worker --timeout=180s
+kubectl -n "$NS" rollout status deploy/gallery-notifier --timeout=180s
 ```
 
 One release now owns the API, web, worker and notifier Deployments and Services,
@@ -173,16 +179,21 @@ kubectl -n "$NS" logs job/gallery-api-migrate-1
 
 ### Hosted-provider operations
 
-Production defaults to `Embeddings__Provider=Gemini`, model
-`gemini-embedding-2`, base endpoint `https://generativelanguage.googleapis.com`,
-1536 dimensions, a 20-second timeout and two concurrent provider calls per host.
-Anonymous text search permits 30 requests per IP per 60 seconds and limits trimmed
-query text to 200 characters. Confirm the model is available to the paid key and
-check Google's **current** pricing, quota/rate limits and paid data-use/retention
-terms before enabling traffic; provider terms are an operational input, not a
-fixed promise in this runbook. The design-time review noted that paid terms were
-not equivalent to free-tier terms (including possible abuse-monitoring retention);
-verify the current paid terms rather than relying on that historical observation.
+Production defaults to `Embeddings__Provider=OpenRouter`, model
+`cohere/embed-5-fast`, base endpoint `https://openrouter.ai/api`, 1536 dimensions
+and a 20-second timeout. Text queries use `input_type=search_query`; each image
+Derivative uses `search_document`. Provider calls run in parallel; there is no
+bespoke outbound semaphore or anonymous per-IP search limiter. Query text is
+limited to 200 characters and result sets remain bounded.
+At the 2026-12-02 review the routed endpoint charged $0.08 per 1M text tokens and
+$0.40 per 1M image tokens. Recheck current model rates, availability, quotas and
+data-use/retention terms before enabling traffic. These figures exclude possible
+OpenRouter top-up/payment fees. Cohere documents 400 image inputs/minute on direct
+production keys, not an OpenRouter throughput SLA. Authorization uses one output
+vector and reports charges in token units, so measure a real small Derivative before
+budgeting a full index; Similar needs no inference call and costs nothing.
+OpenRouter generally charges no free-tier daily cap to paid variants, but upstream
+provider 429s and capacity still apply.
 
 Text inference sends only the visitor's query. Image inference sends exactly one
 small JPEG Derivative with rendering metadata stripped; the Original and its EXIF
@@ -193,7 +204,7 @@ but `/api/v1/health/ready` never performs an outbound provider check.
 Terminal processing failure rejects the Upload and tries to remove its Original
 and every Derivative, including partial ladders. Deletion is idempotent and best
 effort: an object-store failure is logged and cannot be made transactional with
-PostgreSQL or Gemini, so a storage orphan is possible even though no Photo or
+PostgreSQL or OpenRouter, so a storage orphan is possible even though no Photo or
 successful Upload is committed. Text and Similar rankings stay within compatible
 model spaces. There is no reindex/backfill command or cross-model fallback;
 changing model/provider/dimensions, or provider retirement, can require a fresh
@@ -261,53 +272,19 @@ kubectl -n "$NS" get pvc -l cnpg.io/cluster=pg
 kubectl -n "$NS" delete pvc -l cnpg.io/cluster=pg --ignore-not-found
 ```
 
-Create the new Cluster and stage the new migrate inputs before the normal
-upgrade. This ordering matters: Helm's `pre-upgrade` migrate hook runs before
-ordinary resources are upgraded. Without the Cluster it would wait forever for
-`pg-rw`; without the new ConfigMap/app Secret it would reference the not-yet-created
-`Embeddings__ApiKey` Secret entry. Keep the existing `pg-bootstrap` Secret and
-all other release resources; do not uninstall the whole chart merely to recreate
-PostgreSQL.
+Create the fresh Cluster through the regular chart upgrade. Its pre-upgrade
+Secret hook runs at weight `-10`, before migrate at `-5`, so the provider key is
+staged automatically before migration. No `helm template`/`kubectl apply`
+secret-staging command or secret-specific `--set` flag is required. Keep the
+existing `pg-bootstrap` Secret and other release resources; do not uninstall the
+whole chart merely to recreate PostgreSQL.
+
+With a complete private `deploy/photo-gallery/values.yaml` in place, create the
+Cluster and apply the first migration using the same normal command:
 
 ```bash
-# 4. Render/apply pg and the ConfigMap/Secret needed by the pre-upgrade Job.
-helm template gallery deploy/photo-gallery \
-  -f deploy/photo-gallery/values.example.yaml \
-  --namespace "$NS" \
-  --set ingress.siteHost="$DOMAIN" \
-  --set ingress.apiHost="api.$DOMAIN" \
-  --set ingress.imageHost="img.$DOMAIN" \
-  --set image.api.repository="$REGISTRY/gallery/api" \
-  --set image.web.repository="$REGISTRY/gallery/web" \
-  --set-string image.api.tag="$GITHUB_SHA" \
-  --set-string image.web.tag="$GITHUB_SHA" \
-  --set secrets.registry.username="$REGISTRY_USER" \
-  --set-string secrets.registry.password="$REGISTRY_PASSWORD" \
-  --set-string secrets.postgres.password="$POSTGRES_PASSWORD" \
-  --set-string secrets.app.admin.passwordHash="$ADMIN_PASSWORD_HASH" \
-  --set-string secrets.app.embeddings.apiKey="$GEMINI_API_KEY" \
-  --show-only templates/secrets/app.yaml \
-  --show-only templates/shared/configmap.yaml \
-  --show-only templates/postgres/cluster.yaml | kubectl apply -f -
-kubectl -n "$NS" wait --for=condition=Ready cluster.postgresql.cnpg.io/pg --timeout=300s
-
-# 5. Now the pre-upgrade hook can migrate the empty schema; normal resources roll.
-helm upgrade --install gallery deploy/photo-gallery \
-  -f deploy/photo-gallery/values.example.yaml \
-  --namespace "$NS" --create-namespace \
-  --set ingress.siteHost="$DOMAIN" \
-  --set ingress.apiHost="api.$DOMAIN" \
-  --set ingress.imageHost="img.$DOMAIN" \
-  --set image.api.repository="$REGISTRY/gallery/api" \
-  --set image.web.repository="$REGISTRY/gallery/web" \
-  --set-string image.api.tag="$GITHUB_SHA" \
-  --set-string image.web.tag="$GITHUB_SHA" \
-  --set secrets.registry.username="$REGISTRY_USER" \
-  --set-string secrets.registry.password="$REGISTRY_PASSWORD" \
-  --set-string secrets.postgres.password="$POSTGRES_PASSWORD" \
-  --set-string secrets.app.admin.passwordHash="$ADMIN_PASSWORD_HASH" \
-  --set-string secrets.app.embeddings.apiKey="$GEMINI_API_KEY" \
-  --wait --timeout 15m
+# 4. Create the Cluster and pre-upgrade Secret, then migrate and roll the app.
+helm upgrade gallery deploy/photo-gallery
 ```
 
 The pinned `ghcr.io/cloudnative-pg/postgresql:18.7-202611300810-standard-trixie`

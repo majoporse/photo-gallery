@@ -82,7 +82,7 @@ public sealed class AdminUploadTests(FullStackFixture fixture)
         var embedding = await read.PhotoEmbeddings.SingleAsync(candidate => candidate.PhotoId == photo.Id);
 
         Assert.Equal(UploadStatus.Succeeded, upload.Status);
-        Assert.Equal("gemini-embedding-2", embedding.ModelId);
+        Assert.Equal("cohere/embed-5-fast", embedding.ModelId);
         Assert.Equal(1536, embedding.Value.ToArray().Length);
         Assert.Equal(1, embedding.Value.ToArray()[0]);
         Assert.Equal(photo.Id, upload.PhotoId);

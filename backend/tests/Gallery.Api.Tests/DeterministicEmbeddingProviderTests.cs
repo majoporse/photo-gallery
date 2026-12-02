@@ -8,7 +8,7 @@ public sealed class DeterministicEmbeddingProviderTests
     public void Production_rejects_the_fake_and_real_providers_require_credentials()
     {
         var fake = new EmbeddingOptions { Provider = EmbeddingOptions.Deterministic };
-        var real = new EmbeddingOptions { Provider = EmbeddingOptions.Gemini, ApiKey = null };
+        var real = new EmbeddingOptions { Provider = EmbeddingOptions.OpenRouter, ApiKey = null };
 
         Assert.Throws<InvalidOperationException>(() => fake.Validate(isProduction: true, requireApiKey: true));
         Assert.Throws<InvalidOperationException>(() => real.Validate(isProduction: false, requireApiKey: true));
@@ -25,7 +25,7 @@ public sealed class DeterministicEmbeddingProviderTests
         var text = await provider.EmbedTextAsync("les", CancellationToken.None);
         var image = await provider.EmbedImageAsync(new byte[] { 1, 2, 3 }, CancellationToken.None);
 
-        Assert.Equal("gemini-embedding-2", text.ModelId);
+        Assert.Equal("cohere/embed-5-fast", text.ModelId);
         Assert.Equal(1536, text.Dimensions);
         Assert.Equal(text.Values, image.Values);
         await Assert.ThrowsAsync<EmbeddingProviderException>(() =>

@@ -134,14 +134,20 @@ html[data-intro="done"] header[data-site-header] {
 }
 
 /*
- * Phones keep the header in flow and visible while the intro plays. Hiding all
- * navigation for several screens disorients, and the mobile intro deliberately
- * starts blank until the first scroll. The slide-down choreography is desktop
- * only.
+ * Phones keep the header pinned to the top edge on every page. Hiding all
+ * navigation for several screens disorients, so the intro plays with the header
+ * visible instead of the desktop slide-down. The mobile intro stage offsets
+ * itself by the header height and sticks beneath it, never under it.
  */
 @media (max-width: 767px) {
+  header[data-site-header] {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+  }
+
   html[data-intro] header[data-site-header] {
-    position: static;
+    position: sticky;
     visibility: visible;
     transform: none;
   }

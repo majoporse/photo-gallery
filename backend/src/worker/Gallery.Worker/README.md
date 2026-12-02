@@ -14,9 +14,9 @@ dotnet run --project src/worker/Gallery.Worker
 Its launch profile carries the same local defaults as the API's: Postgres and
 SeaweedFS on localhost and development credentials. Start the storage half first
 with `docker compose -f compose.storage.yaml up -d` from the repository root.
-Real processing uses Gemini by default and also requires the key. Compose maps
-`GEMINI_API_KEY` to `Embeddings__ApiKey`; for this native `dotnet run`, export
-`Embeddings__ApiKey="$GEMINI_API_KEY"` after setting your local key variable.
+Real processing uses OpenRouter by default and also requires the key. Compose maps
+`OPENROUTER_API_KEY` to `Embeddings__ApiKey`; for this native `dotnet run`, export
+`Embeddings__ApiKey="$OPENROUTER_API_KEY"` after setting your local key variable.
 
 The worker needs a queue, both buckets, the embedding provider, and Postgres
 only as the queue's backing store. It has no `DbContext`, no migrations, and no
@@ -37,18 +37,17 @@ queue.
 
 ## Tuning
 
-`Uploads__MaxParallelRenders` (default `2`) caps how many photographs this
-process encodes at once. It is deliberately tied to the container's CPU and
-memory limits: each slot holds a 2048px encode and its pixel cache. Raise all
-three together, not the cap alone.
+Worker replicas and their CPU/memory limits govern processing capacity. There
+is no additional `_concurrency` gate around Derivative encoding or storage
+writes. Scale the worker and its resources to the accepted workload.
 
 Provider settings share the `Embeddings` section with the API and migrate host:
-`Provider=Gemini`, `Model=gemini-embedding-2`,
-`BaseEndpoint=https://generativelanguage.googleapis.com`, `Dimensions=1536`,
-`TimeoutSeconds=20`, `MaxConcurrency=2`, and secret `ApiKey`. Environment variables
+`Provider=OpenRouter`, `Model=cohere/embed-5-fast`,
+`BaseEndpoint=https://openrouter.ai/api`, `Dimensions=1536`,
+`TimeoutSeconds=20` and secret `ApiKey`. Environment variables
 use `Embeddings__...`. `Deterministic` is only for automated Development/Test
 runs and Production startup rejects it; it is never a production fallback.
-Provider charges, current quotas and paid data-use/retention terms must be checked
+Provider costs, current quotas and data-use/retention terms must be checked
 before real processing. Provider availability is not part of Gallery readiness.
 
 ## What a message does

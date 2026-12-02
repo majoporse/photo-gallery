@@ -211,7 +211,7 @@ payload, `datetime-local` conversions and collection ordering).
 ## End-to-end tests
 
 From the repository root, select the deterministic provider explicitly and pair
-it with the allowed Development host environment. No Gemini key or outbound
+it with the allowed Development host environment. No OpenRouter key or outbound
 inference is used. The first test requires a genuinely empty archive; recreating
 the local volumes is mandatory on seeded or reused stacks. **This deletes the
 disposable local database and object-storage data.**
@@ -224,4 +224,4 @@ cd frontend && npm run test:e2e
 
 Playwright covers the visitor path (grid, lightbox keyboard and focus, photo metadata, multilingual SSR search, unavailable/empty states and More like this), the owner path (sign in, create a collection, upload a valid and an invalid file, confirm persistence) and the edges (logged-out admin redirect, 404, sitemap). Each run provisions its own collection through the admin API and soft-deletes it afterwards, so it does not depend on demo content.
 
-The suite signs in several times a minute from one IP, which is why Compose sets `Auth__LoginPermitLimit=50`; production keeps the default of 5. Real local browser testing instead leaves `EMBEDDINGS_PROVIDER` unset (Gemini) and requires `GEMINI_API_KEY` in the repository-root `.env`. Do not use the deterministic provider in Production.
+The suite signs in several times a minute from one IP, which is why Compose sets `Auth__LoginPermitLimit=50`; production keeps the default of 5. Real local browser testing instead leaves `EMBEDDINGS_PROVIDER` unset (OpenRouter) and requires `OPENROUTER_API_KEY` in the repository-root `.env`. Do not use the deterministic provider in Production.

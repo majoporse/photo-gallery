@@ -22,7 +22,7 @@ fails here.
 {{- if or (eq .Values.secrets.app.admin.passwordHash "__required__") (empty .Values.secrets.app.admin.passwordHash) -}}
 {{- $missing = append $missing "secrets.app.admin.passwordHash" -}}
 {{- end -}}
-{{- if and (eq .Values.config.embeddings.provider "Gemini") (or (eq .Values.secrets.app.embeddings.apiKey "__required__") (empty .Values.secrets.app.embeddings.apiKey)) -}}
+{{- if and (eq .Values.config.embeddings.provider "OpenRouter") (or (eq .Values.secrets.app.embeddings.apiKey "__required__") (empty .Values.secrets.app.embeddings.apiKey)) -}}
 {{- $missing = append $missing "secrets.app.embeddings.apiKey" -}}
 {{- end -}}
 {{- if eq .Values.config.embeddings.provider "Deterministic" -}}

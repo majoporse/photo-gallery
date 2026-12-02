@@ -22,9 +22,4 @@ data:
   Embeddings__BaseEndpoint: {{ .Values.config.embeddings.baseEndpoint | quote }}
   Embeddings__Dimensions: {{ .Values.config.embeddings.dimensions | quote }}
   Embeddings__TimeoutSeconds: {{ .Values.config.embeddings.timeoutSeconds | quote }}
-  Embeddings__MaxConcurrency: {{ .Values.config.embeddings.maxConcurrency | quote }}
   Search__MaxQueryLength: {{ .Values.config.search.maxQueryLength | quote }}
-  Search__PermitLimit: {{ .Values.config.search.permitLimit | quote }}
-  Search__WindowSeconds: {{ .Values.config.search.windowSeconds | quote }}
-  # Worker-only in practice; the API and migrate host ignore it.
-  Uploads__MaxParallelRenders: {{ .Values.worker.maxParallelRenders | default 2 | quote }}

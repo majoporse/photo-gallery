@@ -14,14 +14,14 @@ public static class EmbeddingRegistration
         services.AddOptions<EmbeddingOptions>()
             .Bind(configuration.GetSection(EmbeddingOptions.SectionName));
         services.AddSingleton(provider => provider.GetRequiredService<IOptions<EmbeddingOptions>>().Value);
-        services.AddHttpClient<GeminiEmbeddingProvider>();
+        services.AddHttpClient<OpenRouterEmbeddingProvider>();
         services.AddSingleton<IEmbeddingProvider>(provider =>
         {
             var options = provider.GetRequiredService<EmbeddingOptions>();
             options.Validate(isProduction, requireApiKey: true);
             return string.Equals(options.Provider, EmbeddingOptions.Deterministic, StringComparison.OrdinalIgnoreCase)
                 ? new DeterministicEmbeddingProvider(options)
-                : provider.GetRequiredService<GeminiEmbeddingProvider>();
+                : provider.GetRequiredService<OpenRouterEmbeddingProvider>();
         });
         return services;
     }

@@ -1,7 +1,6 @@
 using Gallery.Application.Gallery;
 using Gallery.Embeddings;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
 namespace Gallery.Api.Controllers;
@@ -15,10 +14,8 @@ public sealed class GalleryController(
 {
     [HttpGet("search")]
     [EndpointName("SearchPhotos")]
-    [EnableRateLimiting("search")]
     [ProducesResponseType<IReadOnlyList<PhotoSummary>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<HttpValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
     public async Task<ActionResult<IReadOnlyList<PhotoSummary>>> Search(
         [FromQuery] SearchQuery search,

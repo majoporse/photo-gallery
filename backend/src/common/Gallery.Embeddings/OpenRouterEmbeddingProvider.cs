@@ -4,41 +4,40 @@ using System.Text.Json;
 
 namespace Gallery.Embeddings;
 
-public sealed class GeminiEmbeddingProvider(HttpClient http, EmbeddingOptions options) : IEmbeddingProvider
+public sealed class OpenRouterEmbeddingProvider(HttpClient http, EmbeddingOptions options) : IEmbeddingProvider
 {
-    private readonly SemaphoreSlim gate = new(options.MaxConcurrency, options.MaxConcurrency);
-
     public Task<EmbeddingResult> EmbedTextAsync(string query, CancellationToken cancellationToken) =>
-        EmbedAsync(new { text = query }, cancellationToken);
+        EmbedAsync(query, "search_query", cancellationToken);
 
     public Task<EmbeddingResult> EmbedImageAsync(
         ReadOnlyMemory<byte> jpegDerivative,
         CancellationToken cancellationToken) =>
-        EmbedAsync(new
+        EmbedAsync(new[]
         {
-            inline_data = new
+            new
             {
-                mime_type = "image/jpeg",
-                data = Convert.ToBase64String(jpegDerivative.Span),
+                content = new[]
+                {
+                    new
+                    {
+                        type = "image_url",
+                        image_url = new
+                        {
+                            url = $"data:image/jpeg;base64,{Convert.ToBase64String(jpegDerivative.Span)}",
+                        },
+                    },
+                },
             },
-        }, cancellationToken);
+        }, "search_document", cancellationToken);
 
-    private async Task<EmbeddingResult> EmbedAsync(object part, CancellationToken cancellationToken)
+    private async Task<EmbeddingResult> EmbedAsync(object input, string inputType, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
 
         try
         {
-            await gate.WaitAsync(timeout.Token);
-            try
-            {
-                return await SendAsync(part, timeout.Token);
-            }
-            finally
-            {
-                gate.Release();
-            }
+            return await SendAsync(input, inputType, timeout.Token);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -58,19 +57,25 @@ public sealed class GeminiEmbeddingProvider(HttpClient http, EmbeddingOptions op
         }
     }
 
-    private async Task<EmbeddingResult> SendAsync(object part, CancellationToken cancellationToken)
+    private async Task<EmbeddingResult> SendAsync(object input, string inputType, CancellationToken cancellationToken)
     {
-        var endpoint = new Uri(
-            new Uri(options.BaseEndpoint.TrimEnd('/') + '/'),
-            $"v1beta/models/{Uri.EscapeDataString(options.Model)}:embedContent");
+        var endpoint = new Uri(new Uri(options.BaseEndpoint.TrimEnd('/') + '/'), "v1/embeddings");
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
-        request.Headers.Add("x-goog-api-key", options.ApiKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
         request.Content = new StringContent(
             JsonSerializer.Serialize(new
             {
-                model = $"models/{options.Model}",
-                content = new { parts = new[] { part } },
-                output_dimensionality = options.Dimensions,
+                model = options.Model,
+                input,
+                input_type = inputType,
+                dimensions = options.Dimensions,
+                encoding_format = "float",
+                provider = new
+                {
+                    allow_fallbacks = false,
+                    require_parameters = true,
+                    data_collection = "deny",
+                },
             }),
             Encoding.UTF8,
             new MediaTypeHeaderValue("application/json"));
@@ -85,34 +90,13 @@ public sealed class GeminiEmbeddingProvider(HttpClient http, EmbeddingOptions op
             await response.Content.ReadAsStreamAsync(cancellationToken),
             cancellationToken: cancellationToken);
         var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
-        {
-            throw new EmbeddingProviderException("The embedding provider returned an invalid response.");
-        }
-
-        JsonElement embedding;
-        if (root.TryGetProperty("embedding", out var single))
-        {
-            if (single.ValueKind != JsonValueKind.Object)
-            {
-                throw new EmbeddingProviderException("The embedding provider returned an invalid response.");
-            }
-
-            embedding = single;
-        }
-        else if (root.TryGetProperty("embeddings", out var multiple) &&
-                 multiple.ValueKind == JsonValueKind.Array &&
-                 multiple.GetArrayLength() == 1 &&
-                 multiple[0].ValueKind == JsonValueKind.Object)
-        {
-            embedding = multiple[0];
-        }
-        else
-        {
-            throw new EmbeddingProviderException("The embedding provider returned an invalid response.");
-        }
-
-        if (!embedding.TryGetProperty("values", out var vector) || vector.ValueKind != JsonValueKind.Array)
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("data", out var data) ||
+            data.ValueKind != JsonValueKind.Array ||
+            data.GetArrayLength() != 1 ||
+            data[0].ValueKind != JsonValueKind.Object ||
+            !data[0].TryGetProperty("embedding", out var vector) ||
+            vector.ValueKind != JsonValueKind.Array)
         {
             throw new EmbeddingProviderException("The embedding provider returned an invalid response.");
         }

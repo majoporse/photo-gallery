@@ -55,6 +55,49 @@ Helm renders every folder; the split is for navigation only.
 operator is missing, the install fails on an unknown kind or a controller that
 never reconciles; it does not fail cleanly in `helm template`.
 
+## Publish images
+
+Publish the images before Helm asks the cluster to run them. Derive the tag from
+the current checkout, or choose another new immutable tag. Never use `latest`
+(the schema rejects it).
+
+From the repository root:
+
+```bash
+export IMAGE_TAG="$(git rev-parse --short=8 HEAD)-openrouter"
+
+docker build --tag "registry.hatal.cc/gallery/api:${IMAGE_TAG}" backend
+docker build --tag "registry.hatal.cc/gallery/web:${IMAGE_TAG}" -f frontend/Dockerfile .
+docker push "registry.hatal.cc/gallery/api:${IMAGE_TAG}"
+docker push "registry.hatal.cc/gallery/web:${IMAGE_TAG}"
+```
+
+Authenticate Docker to `registry.hatal.cc` before pushing if required. The API
+image supplies API, worker, migration Job and notifier entry points; web is the
+separate SSR image.
+
+Set both image tags in the private `deploy/photo-gallery/values.yaml` to the
+expanded value of `IMAGE_TAG` (YAML does not evaluate the shell variable). For
+the example above this is `3e0255e5-openrouter`:
+
+```yaml
+image:
+  api:
+    tag: "3e0255e5-openrouter"
+  web:
+    tag: "3e0255e5-openrouter"
+```
+
+With the release and namespace already selected, finish with:
+
+```bash
+helm upgrade gallery deploy/photo-gallery
+```
+
+No secret-specific `--set` flags or extra Helm migrate Job are needed. The chart
+stages the application Secret before migration and creates or updates every
+other resource.
+
 ## Install
 
 > **The embedding release requires a fresh database.** The previous EF migration
@@ -66,53 +109,49 @@ never reconciles; it does not fail cleanly in `helm template`.
 > `helm upgrade` against the old database and assume it will migrate.
 
 The chart ships no `values.yaml`: it holds hosts and secrets, so it is
-git-ignored per deployment. Copy the example and edit every `__required__`
-placeholder, including the paid Gemini Developer API key, or pass the same
-values with `--set`:
+git-ignored per deployment. Copy the example once and fill every `__required__`
+placeholder in your private `deploy/photo-gallery/values.yaml`, including the
+OpenRouter API key and immutable image tags. Do not pass secrets with `--set` or
+commit this private file:
 
 ```bash
 cp deploy/photo-gallery/values.example.yaml deploy/photo-gallery/values.yaml
-helm upgrade --install gallery deploy/photo-gallery --namespace photo-gallery \
-  --create-namespace -f deploy/photo-gallery/values.yaml --wait --timeout 15m
+# Edit deploy/photo-gallery/values.yaml, then for an existing gallery release:
+helm upgrade gallery deploy/photo-gallery
 ```
 
-The equivalent `--set` form:
+That is the complete ongoing upgrade command when the release and current
+namespace already exist. A brand-new release instead starts with
+`helm upgrade --install gallery deploy/photo-gallery` using the usual namespace
+options. Ongoing upgrades use the same private values file; no secret-specific
+flags or manual `kubectl create secret` are needed.
 
-```bash
-helm upgrade --install gallery deploy/photo-gallery \
-  -f deploy/photo-gallery/values.example.yaml \
-  --namespace photo-gallery --create-namespace \
-  --set image.api.repository="$REGISTRY/gallery/api" \
-  --set image.web.repository="$REGISTRY/gallery/web" \
-  --set image.api.tag="$GITHUB_SHA" \
-  --set image.web.tag="$GITHUB_SHA" \
-  --set ingress.siteHost=gallery.example.com \
-  --set ingress.apiHost=api.gallery.example.com \
-  --set secrets.registry.username="$REGISTRY_USER" \
-  --set-string secrets.registry.password="$REGISTRY_PASSWORD" \
-  --set-string secrets.postgres.password="$POSTGRES_PASSWORD" \
-  --set-string secrets.app.admin.passwordHash="$(dotnet run --no-launch-profile -v q --project backend/src/gallery/Gallery.Api -- hash-password 'the-admin-password')" \
-  --set-string secrets.app.embeddings.apiKey="$GEMINI_API_KEY" \
-  --wait --timeout 15m
-```
+`gallery-secrets` is itself an earlier Helm hook (weight `-10`) than the migrate
+Job (weight `-5`). This ordering matters: a newly required entry such as
+`Embeddings__ApiKey` is in the cluster before pre-upgrade migration reads it.
+Hook executions upgrade existing Secret data too; you do not need to stage it
+manually. A failed pre-upgrade migration can block a rollback or release upgrade
+until the relevant hook completes.
 
 The chart creates `photo-gallery-registry` from `secrets.registry`; the registry
 host is derived from `image.api.repository`. If the registry is public, leave
 both registry values empty and the chart creates no pull secret.
 
 `secrets.app.admin.passwordHash` is one value the chart cannot generate:
-hashing needs the API's PBKDF2/Argon2 helper. The hash is safe to pass with
-`--set`; the password itself never reaches the chart. The paid
-`secrets.app.embeddings.apiKey` is also operator-supplied. It is referenced by the
-API, worker and migrate Job only, never by web or notifier.
+hashing needs the API's PBKDF2/Argon2 helper and belongs in the private values
+file. `secrets.app.embeddings.apiKey` is also operator-supplied. It is referenced
+only by the API, worker and migrate Job, never by web or notifier.
 
-Real local development and production default to `Gemini`; real inference needs
+Real local development and production default to `OpenRouter`; real inference needs
 the key. The API sends only visitor query text, and the worker sends exactly one
 small metadata-stripped JPEG Derivative per Photo—never the Original or its EXIF.
-Verify current model availability, paid pricing, quotas/rate limits and
-data-use/retention terms with Google before deployment. Paid terms reviewed at
-design time differed from free-tier terms; do not assume they are interchangeable.
-Provider availability is deliberately not an outbound readiness check.
+Verify current routed-model availability, pricing, quotas/rate limits and
+data-use/retention terms with OpenRouter and Cohere before deployment. At the
+2026-12-02 review, Embed 5 Fast cost $0.08 per million text tokens and $0.40 per
+million image tokens. Recheck these rates and possible top-up/payment fees;
+image-token count depends on the actual Derivative. Similar calls use only the
+stored source vector and cost no inference. Provider availability is deliberately
+not an outbound readiness check.
 
 `Deterministic` exists only for automated Development/Test Compose runs. This
 chart runs Production and rejects it during install/upgrade validation; it is
@@ -131,7 +170,7 @@ be checked without deployment values.
 | `ingress.siteHost` | Public site hostname, e.g. `gallery.example.com`. |
 | `ingress.apiHost` | Public API hostname, e.g. `api.gallery.example.com`. |
 | `secrets.app.admin.passwordHash` | PBKDF2 or Argon2 hash of the admin password. |
-| `secrets.app.embeddings.apiKey` | Paid Gemini Developer API key, required with the production `Gemini` provider. |
+| `secrets.app.embeddings.apiKey` | OpenRouter API key, required with the production `OpenRouter` provider. |
 | `secrets.postgres.password` | Postgres owner password; bootstraps CNPG and composes the DSN. |
 
 Conditional requirements:
@@ -147,9 +186,9 @@ Conditional requirements:
 ## What it creates
 
 - `Deployment`/`Service` for the API, web, worker and notifier.
-- `ConfigMap` with non-secret API/worker/migrate configuration, including explicit embedding and search limits. The notifier receives only its own listener, auth and CORS keys.
+- `ConfigMap` with non-secret API/worker/migrate configuration, including embedding and search timeout configuration. The notifier receives only its own listener, auth and CORS keys.
 - `Secret` `photo-gallery-registry` when registry credentials are set.
-- `Secret` `gallery-secrets` (DSN, admin user/hash, signing key, Gemini API key),
+- `Secret` `gallery-secrets` (DSN, admin user/hash, signing key, OpenRouter API key),
   `pg-bootstrap` (Postgres owner), and optionally `gallery-s3` (storage keys).
 - CloudNativePG `Cluster` `pg` (one instance, 20 Gi by default).
 - SeaweedFS `Seaweed` `seaweed`, plus the two `Bucket` CRs (names from
@@ -174,9 +213,9 @@ in the same block.
 | `secrets.registry.secretName` | `photo-gallery-registry` | Image pull Secret. |
 | `secrets.registry.username` | `""` | Registry user. Set with `.password` to create the Secret. |
 | `secrets.registry.password` | `""` | Registry password. |
-| `secrets.app.secretName` | `gallery-secrets` | App Secret: DSN, admin login, signing key, Gemini key. |
+| `secrets.app.secretName` | `gallery-secrets` | App Secret: DSN, admin login, signing key, OpenRouter key. |
 | `secrets.app.signingKey` | `""` | HS256 key, 32+ characters. Generated when empty. |
-| `secrets.app.embeddings.apiKey` | `__required__` | Paid Gemini key, injected only into API/worker/migrate. |
+| `secrets.app.embeddings.apiKey` | `__required__` | OpenRouter key, injected only into API/worker/migrate. |
 | `secrets.app.admin.username` | `admin` | Admin login. |
 | `secrets.app.admin.passwordHash` | `__required__` | PBKDF2/Argon2 hash; see the install command. |
 | `secrets.postgres.secretName` | `pg-bootstrap` | CNPG initdb Secret. |
@@ -212,15 +251,12 @@ value equal to the existing password, or pin
 
 | Value | Default | Description |
 | --- | --- | --- |
-| `config.embeddings.provider` | `Gemini` | Real hosted provider. Chart validation rejects `Deterministic` in Production. |
-| `config.embeddings.model` | `gemini-embedding-2` | Model id stored with each vector and used to isolate text results. |
-| `config.embeddings.baseEndpoint` | `https://generativelanguage.googleapis.com` | Gemini Developer API origin. |
+| `config.embeddings.provider` | `OpenRouter` | Real hosted provider. Chart validation rejects `Deterministic` in Production. |
+| `config.embeddings.model` | `cohere/embed-5-fast` | Model id stored with each vector and used to isolate text results. |
+| `config.embeddings.baseEndpoint` | `https://openrouter.ai/api` | OpenRouter API origin. |
 | `config.embeddings.dimensions` | `1536` | Schema-fixed output size; the database column is `vector(1536)`. |
 | `config.embeddings.timeoutSeconds` | `20` | Maximum provider execution/wait time per operation. |
-| `config.embeddings.maxConcurrency` | `2` | Outbound inference concurrency per host process. |
 | `config.search.maxQueryLength` | `200` | Maximum trimmed anonymous query length. |
-| `config.search.permitLimit` | `30` | Anonymous text-search requests allowed per IP per window. |
-| `config.search.windowSeconds` | `60` | Fixed rate-limit window. |
 
 Text search uses an exact pgvector cosine-distance scan over at most the intended
 20k-Photo archive and no ANN index. Vectors from another model are not mixed into
@@ -229,7 +265,7 @@ change is not a reindex and may make old Photos invisible to text search. There
 is no backfill, cross-model fallback or re-embedding workflow. Dimensions are
 schema-fixed at 1536; a different vector size needs a fresh schema and index.
 Provider retirement can likewise require a fresh index or a future migration
-feature. See ADR 0011.
+feature. See ADR 0012.
 
 ### Images
 
@@ -246,7 +282,6 @@ feature. See ADR 0011.
 | `api.replicas` | `2` | API replica count. |
 | `api.resources` | requests `100m`/`256Mi`, limits `1`/`1Gi` | API resources. |
 | `worker.replicas` | `1` | Image worker replicas. Every replica competes for queue messages. |
-| `worker.maxParallelRenders` | `2` | Simultaneous encodes per worker process. Raise with `worker.resources.limits.cpu` and `memory`, not on its own. |
 | `worker.resources` | requests `250m`/`256Mi`, limits `2`/`2Gi` | Render resources. |
 | `notifier.replicas` | `1` (schema-enforced) | Exactly one: it consumes the status queue. |
 | `notifier.resources` | requests `50m`/`128Mi`, limits `500m`/`512Mi` | Stream resources. |
@@ -254,11 +289,10 @@ feature. See ADR 0011.
 | `web.resources` | requests `100m`/`128Mi`, limits `500m`/`256Mi` | Web resources. |
 | `podAntiAffinity` | `preferred` | `required` leaves a second replica Pending on a single-node cluster. |
 
-`worker.maxParallelRenders` and `worker.resources` move together: each render
-slot holds a 2048px encode and its pixel cache. The default `2` matches the
-default 2 CPU / 2Gi limit; to match the admin's three concurrent browser
-uploads, start at `maxParallelRenders: 3` with `cpu: "3"` / `memory: 3Gi` and
-measure before going further.
+`worker.resources` and `worker.replicas` govern processing capacity. There is no
+separate `_concurrency` gate around Derivative encoding or storage writes. Raise
+worker resources/replicas to match the accepted upload load rather than adding an
+inner per-process throttle.
 
 The API and web Deployments use `maxUnavailable: 0` / `maxSurge: 1`; the worker
 and notifier use `maxUnavailable: 1` / `maxSurge: 0`.
@@ -386,7 +420,7 @@ on port 3000. The route must be unauthenticated, answer from the Node process
 itself, and must not call the API, Postgres, or SeaweedFS. Both probes use it.
 
 The API's readiness endpoint (`/api/v1/health/ready`) and the notifier's check
-only that required configuration is present. They make no outbound Gemini call:
+only that required configuration is present. They make no outbound OpenRouter call:
 a paid-provider outage must not make otherwise usable Gallery pages unready. The
 notifier's liveness stays green without it on purpose, so a misconfigured
 notifier shows as `0/1 Ready`, not as a restart loop.
@@ -415,7 +449,7 @@ Omitting any required value fails with `required values not set: ...`.
 - **Signing key**: set `secrets.app.signingKey` and roll the API and notifier.
   Rotating it logs every admin out.
 - **Admin hash**: set `secrets.app.admin.passwordHash` and roll the API.
-- **Gemini API key**: update `secrets.app.embeddings.apiKey` and roll the API and
+- **OpenRouter API key**: update `secrets.app.embeddings.apiKey` and roll the API and
   worker; the next migrate Job also receives it. Web and notifier never receive it.
 - **S3 keys**: with `secrets.storage.*` set the chart owns `gallery-s3` and the
   operator adopts it; with them empty the operator generates and rotates the

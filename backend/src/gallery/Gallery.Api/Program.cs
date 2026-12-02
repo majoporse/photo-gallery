@@ -194,17 +194,6 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0,
         }));
-
-    var search = builder.Configuration.GetSection(SearchOptions.SectionName).Get<SearchOptions>()
-        ?? new SearchOptions();
-    options.AddPolicy("search", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = search.PermitLimit,
-            Window = TimeSpan.FromSeconds(search.WindowSeconds),
-            QueueLimit = 0,
-        }));
 });
 
 // The queue is only wired when there is a database to put it in. The build-time

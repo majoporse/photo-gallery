@@ -16,12 +16,12 @@ A single-owner photography archive, published as a public gallery. The owner upl
 
 ## Run it locally
 
-Real local development uses the paid Gemini provider by default. Copy the
-example, put a Gemini Developer API key in `.env`, and start on a fresh database:
+Real local development defaults to OpenRouter. Copy the example, put your
+OpenRouter key in `.env`, and start on a fresh database:
 
 ```bash
 cp .env.example .env
-# Edit .env and set GEMINI_API_KEY. Do not commit the real key.
+# Edit .env and set OPENROUTER_API_KEY. Do not commit the real key.
 docker compose down -v
 docker compose up --build
 ```
@@ -36,8 +36,8 @@ docker compose up --build
 
 The API, worker and migrate host all receive the provider configuration. Search
 sends only query text; upload processing sends exactly one small,
-metadata-stripped JPEG Derivative to Gemini, never the Original. Check current
-paid pricing, quotas/rate limits and data-use/retention terms before use. CI and
+metadata-stripped JPEG Derivative to OpenRouter, never the Original. Check current
+model pricing, quotas/rate limits and data-use/retention terms before use. CI and
 browser tests explicitly select the deterministic provider instead of making
 charged or network-dependent inference calls; Production rejects that fake.
 
@@ -53,8 +53,8 @@ Faster feedback than rebuilding images:
 ```bash
 docker compose -f compose.storage.yaml down -v  # destructive: fresh local volumes
 docker compose -f compose.storage.yaml up -d   # PostgreSQL/pgvector, SeaweedFS, buckets, S3 identity
-export GEMINI_API_KEY='your-paid-development-key'
-export Embeddings__ApiKey="$GEMINI_API_KEY"  # native .NET configuration binding
+export OPENROUTER_API_KEY='your-paid-development-key'
+export Embeddings__ApiKey="$OPENROUTER_API_KEY"  # native .NET configuration binding
 dotnet run --project backend/src/gallery/Gallery.Api -- migrate
 dotnet run --project backend/src/gallery/Gallery.Api      # http://localhost:8080
 dotnet run --project backend/src/worker/Gallery.Worker   # renders and embeds uploads; optional
@@ -64,7 +64,7 @@ cd frontend && npm run dev                        # http://localhost:3000
 
 Storage itself needs no environment variables. The API and worker launch profiles
 already point at those local ports with development credentials, but real text
-and image inference still requires the key. `GEMINI_API_KEY` is Compose's input;
+and image inference still requires the key. `OPENROUTER_API_KEY` is Compose's input;
 native hosts bind `Embeddings__ApiKey`, hence the explicit export above. The web app falls back to
 the same local addresses and reads an optional `frontend/.env` (see
 `frontend/.env.example`).

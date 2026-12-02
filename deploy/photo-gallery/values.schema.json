@@ -116,10 +116,6 @@
           "type": "integer",
           "minimum": 1
         },
-        "maxParallelRenders": {
-          "type": "integer",
-          "minimum": 1
-        },
         "resources": {
           "$ref": "#/definitions/resources"
         }
@@ -203,7 +199,7 @@
               "properties": {
                 "apiKey": {
                   "type": "string",
-                  "description": "Paid Gemini Developer API key. Required for Gemini; read only by API, worker and migrate."
+                  "description": "OpenRouter API key. Required for OpenRouter; read only by API, worker and migrate."
                 }
               }
             },
@@ -388,17 +384,16 @@
             "model",
             "baseEndpoint",
             "dimensions",
-            "timeoutSeconds",
-            "maxConcurrency"
+            "timeoutSeconds"
           ],
           "properties": {
             "provider": {
               "type": "string",
               "enum": [
-                "Gemini",
+                "OpenRouter",
                 "Deterministic"
               ],
-              "description": "Production chart installs accept Gemini only; validation rejects the automated-test provider."
+              "description": "Production chart installs accept OpenRouter only; validation rejects the automated-test provider."
             },
             "model": {
               "type": "string",
@@ -416,32 +411,18 @@
             "timeoutSeconds": {
               "type": "integer",
               "minimum": 1
-            },
-            "maxConcurrency": {
-              "type": "integer",
-              "minimum": 1
             }
           }
         },
         "search": {
           "type": "object",
           "required": [
-            "maxQueryLength",
-            "permitLimit",
-            "windowSeconds"
+            "maxQueryLength"
           ],
           "properties": {
             "maxQueryLength": {
               "type": "integer",
               "minimum": 2
-            },
-            "permitLimit": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "windowSeconds": {
-              "type": "integer",
-              "minimum": 1
             }
           }
         }
