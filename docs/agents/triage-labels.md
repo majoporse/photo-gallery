@@ -12,6 +12,6 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
-With a local-markdown tracker there is no label API: the string goes on the `Status:` line of the issue file.
+On GitHub these are real labels; apply them with `gh issue edit <n> --add-label <label>`. The category labels `bug` and `enhancement` already exist.
 
 Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
